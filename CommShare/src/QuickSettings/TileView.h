@@ -80,7 +80,7 @@ public:
 
 struct Palette {
     bool dark;
-    Color base, ink, accent, onAccent, dim, stroke;
+    Color base, ink, accent, onAccent, dim, stroke, activeHover, idleHover;
     static Palette read(X::FrameworkElement const& root) {
         bool dark = root.ActualTheme() == X::ElementTheme::Dark;
         V::UISettings ui;
@@ -89,8 +89,11 @@ struct Palette {
         Palette p{dark, dark ? Color{255,37,37,37} : Color{255,248,248,248},
             dark ? white : black, accent, dark ? black : white,
             dark ? Color{255,50,50,50} : Color{255,255,255,255},
-            dark ? Color{24,255,255,255} : Color{23,0,0,0}};
+            dark ? Color{24,255,255,255} : Color{23,0,0,0},
+            ui.GetColorValue(dark ? V::UIColorType::AccentLight3 : V::UIColorType::Accent),
+            dark ? Color{17,255,255,255} : Color{9,0,0,0}};
         if (V::AccessibilitySettings().HighContrast()) {
+            p.activeHover = p.idleHover = Color{17,128,128,128};
             p.base = p.dim = ui.UIElementColor(V::UIElementType::Window);
             p.ink = p.stroke = ui.UIElementColor(V::UIElementType::WindowText);
             p.accent = ui.UIElementColor(V::UIElementType::Highlight);
@@ -286,6 +289,9 @@ class TileView {
     Subscriptions events;
     bool hasArt = false;
     Color faceInk{}, detailInk{};
+    // Both hit regions use this brush only while hovered. Recolor it in place
+    // when the connection or theme changes under a stationary pointer.
+    M::SolidColorBrush hoverBrush;
 
     void request(Command cmd) noexcept {
         try { if (!state.busy() && cmd != Command::Poll) send(cmd); } catch (...) {}
@@ -309,16 +315,8 @@ class TileView {
             try { e.Handled(true); action(); } catch (...) {}
         });
         events.add([region, tap]{ region.Tapped(tap); });
-        auto over = region.PointerEntered([](auto&& sender, auto&&) noexcept {
-            try {
-                auto half = sender.template as<C::Grid>();
-                if (V::AccessibilitySettings().HighContrast()) {
-                    half.Background(brush({17,128,128,128}));
-                    return;
-                }
-                const BYTE alpha = half.ActualTheme() == X::ElementTheme::Dark ? 100 : 43;
-                half.Background(brush({alpha,0,0,0}));
-            } catch (...) {}
+        auto over = region.PointerEntered([hover=hoverBrush](auto&& sender, auto&&) noexcept {
+            try { sender.template as<C::Grid>().Background(hover); } catch (...) {}
         });
         events.add([region, over]{ region.PointerEntered(over); });
         auto leave = region.PointerExited([](auto&& sender, auto&&) noexcept {
@@ -334,6 +332,7 @@ class TileView {
     void renderFace(Palette const& p) {
         auto body = node<C::Grid>(face, L"Face");
         bool on = state.active();
+        hoverBrush.Color(on ? p.activeHover : p.idleHover);
         auto fg = on ? p.onAccent : p.ink;
         // A same-color outline on the active face leaves an antialiased seam.
         body.BorderThickness(on ? X::Thickness{0,0,0,0} : X::Thickness{1,1,1,1});

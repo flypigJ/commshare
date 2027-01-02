@@ -83,6 +83,13 @@ static void test(C::Grid const& root, C::GridViewItem const& startupItem) {
         source.Append(winrt::box_value(winrt::hstring(label)));
     grid.ItemsSource(source);
     pump(200);
+    auto checkHover = [&](bool dark) {
+        if (V::AccessibilitySettings().HighContrast()) return;
+        auto palette = Palette::read(root);
+        auto expected = V::UISettings().GetColorValue(dark ? V::UIColorType::AccentLight3 : V::UIColorType::Accent);
+        require(palette.dark == dark && palette.activeHover == expected, "active hover must use the lighter accent");
+    };
+    checkHover(true);
     auto art = get<Icons>("icons.bin");
     auto phone = get<Snapshot>("mobile.bin");
     require(phone.valid() && phone.active(),"protocol");
@@ -155,6 +162,7 @@ static void test(C::Grid const& root, C::GridViewItem const& startupItem) {
     root.Background(brush({255,248,248,248}));
     view.render();
     capture(root,"light.bmp");
+    checkHover(false);
     invokeButton(root,L"Back"); require(!view.expanded(),"back");
     auto move = [&](uint32_t from,uint32_t to) {
         auto row=rows.GetAt(from); rows.RemoveAt(from); rows.InsertAt(to,row); pump(120);
