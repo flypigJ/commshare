@@ -1,26 +1,9 @@
-using HmsDiscovery;
-
 namespace CleanShare.Desktop;
 
 internal sealed partial class ShareSendForm
 {
 
-    private string PhoneLinkDetail => trustSnapshot switch
-    {
-        { Level: AccountTrustLevel.VerifiedAndLinked } => "已关联 1 部同账号手机",
-        { HasPhoneLink: true } => "原关联暂未核验 · 手动确认",
-        { Level: AccountTrustLevel.VerifiedUnlinked } => "选择已配对的同账号手机",
-        _ => "本机未核验 · 手动确认"
-    };
-
-    private void PhoneLinkRow() =>
-        Row("phone.png", "附近手机关联", PhoneLinkDetail, OpenNearbyAccount, RowEnd.More).Enabled = !Locked && !inspecting;
-
-    internal void OpenSettings()
-    {
-        Go(View.Settings);
-        if (!IsPreview && !scanning && !Locked) _ = RefreshTrustSnapshotAsync();
-    }
+    internal void OpenSettings() => Go(View.Settings);
 
     private void Settings()
     {
@@ -30,13 +13,7 @@ internal sealed partial class ShareSendForm
         Row(ShareIcons.Folder, "接收目录", settings.ReceiveDirectory, ChangeDirectory, RowEnd.More);
         StartCard();
         Toggle(ShareIcons.Nearby, "后台接收附近分享", settings.ReceivingEnabled,
-            value => settings.ReceivingEnabled = value, restart: true);
-        bool linked = CanAutoAccept;
-        PhoneLinkRow();
-        Toggle("\uE73E", "已关联手机自动接收", settings.AutoAcceptTrustedSameAccount,
-            value => settings.AutoAcceptTrustedSameAccount = value, detail: !settings.ReceivingEnabled ? "后台接收已关闭" :
-                linked ? "仅限已核验的同账号手机" : "未核验时始终手动确认",
-            enabled: linked && settings.ReceivingEnabled || settings.AutoAcceptTrustedSameAccount);
+            value => settings.ReceivingEnabled = value, restart: true, detail: "每次接收都需手动确认");
         Toggle("\uE838", "保留文件夹结构", settings.PreserveSubdirectories,
             value => settings.PreserveSubdirectories = value, restart: true);
         StartCard();
@@ -52,8 +29,7 @@ internal sealed partial class ShareSendForm
 
     private readonly Dictionary<string, SwitchSlide> switchSlides = new();
 
-    private void Toggle(string icon, string title, bool current, Action<bool> change, bool restart = false, string detail = "",
-        bool enabled = true)
+    private void Toggle(string icon, string title, bool current, Action<bool> change, bool restart = false, string detail = "")
     {
         ShareRow? row = null;
         row = Row(icon, title, detail, async () =>
@@ -81,7 +57,7 @@ internal sealed partial class ShareSendForm
             }
             finally { updating = false; Render(true); }
         }, RowEnd.Toggle, current);
-        row.Enabled = enabled && !updating;
+        row.Enabled = !updating;
         if (switchSlides.TryGetValue(title, out var active))
         {
             if (active.On == current && active.Position != (current ? 1f : 0f) && MotionEnabled)

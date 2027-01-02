@@ -49,14 +49,13 @@ internal static class PreparedEngine
                     }
                     continue;
                 }
-                if (command[0] is not (1 or 3)) return 4;
-                bool requireAccountProof = command[0] == 3;
+                if (command[0] != 1) return 4;
                 byte[] bytes = new byte[16];
                 await pipe.ReadExactlyAsync(bytes);
                 if (active is { IsCompleted: false }) await active;
                 session = new Guid(bytes);
                 active = ProductShareSession.RunAsync(session, run, directory,
-                    requireAccountProof: requireAccountProof, wintunPreVerified: verifiedWintunLock is not null);
+                    wintunPreVerified: verifiedWintunLock is not null);
                 _ = active.ContinueWith(_ => HwCommShare.Independent.MemoryTrimmer.TrimWorkingSet(compactLoh: true), TaskScheduler.Default);
             }
         }

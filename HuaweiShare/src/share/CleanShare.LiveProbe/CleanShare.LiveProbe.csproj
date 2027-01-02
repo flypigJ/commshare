@@ -12,7 +12,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\CleanShare\CleanShare.csproj" />
-    <ProjectReference Include="..\ShareHmsDiscovery\ShareHmsDiscovery.csproj" />
     <InternalsVisibleTo Include="CleanShare.Interop" />
     <InternalsVisibleTo Include="HuaweiShare" />
     <None Update="Receive.cmd;README.md;THIRD-PARTY-NOTICES.md" CopyToPublishDirectory="PreserveNewest" />

@@ -28,7 +28,7 @@ try {
     $env:DOTNET_NOLOGO = '1'
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     $env:ArtifactsPath = Join-Path $work 'obj'
-    foreach ($proj in 'src\share\ShareHmsDiscovery\ShareHmsDiscovery.csproj', 'src\share\CleanShare.LiveProbe\CleanShare.LiveProbe.csproj', 'src\share\CleanShare.Desktop\CleanShare.Desktop.csproj') {
+    foreach ($proj in 'src\share\CleanShare.LiveProbe\CleanShare.LiveProbe.csproj', 'src\share\CleanShare.Desktop\CleanShare.Desktop.csproj') {
         $options = @('-m:1','-c','Release','-r','win-x64','--self-contained','false','-o',$stage,'-v:q',
             '-p:UseAppHost=true','-p:UseSharedCompilation=false','-p:DebugType=none','-p:DebugSymbols=false')
         & $dotnet publish (Join-Path $root $proj) @options
@@ -47,7 +47,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $sdk $notice) -Destination (Join-Path $stage "dotnet-$notice")
     }
     & (Join-Path $PSScriptRoot 'check-huawei-share-payload.ps1') -Directory $stage
-    & (Join-Path $stage 'HmsDiscovery.exe') --self-test
+    & (Join-Path $stage 'CleanShare.LiveProbe.exe') --self-test
     if ($LASTEXITCODE -ne 0) { throw 'Offline verification failed.' }
     if ($publisher) { Set-HuaweiShareSignature -Publisher $publisher -Stage $stage }
 

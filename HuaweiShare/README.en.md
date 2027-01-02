@@ -32,7 +32,7 @@
 
 ## Send your first file
 
-Use a PC with Bluetooth and Wi-Fi Direct running Windows 10 x64 (version 2004 or later) or Windows 11 x64, and a phone that supports Huawei Share. Manual transfers work without Huawei PC Manager or signing in on the PC. This edition supports nearby transfers only.
+Use a PC with Bluetooth and Wi-Fi Direct running Windows 10 x64 (version 2004 or later) or Windows 11 x64, and a phone that supports Huawei Share. Huawei PC Manager is optional. This edition supports nearby transfers only.
 
 HuaweiShare uses the [.NET 10 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/download/dotnet/10.0). If it is missing, choose **下载并安装** (Download and install) in HiSuite and complete the Microsoft setup wizard. For a standalone build, you can also install the runtime from Microsoft’s download page.
 
@@ -45,21 +45,11 @@ HuaweiShare uses the [.NET 10 Desktop Runtime for Windows x64](https://dotnet.mi
 
 ## Receive files
 
-Select photos or files on the phone, tap **Share → Huawei Share** and select the PC. Check the sender and contents, then click **接收** (Accept) or **拒绝** (Decline). The app declines unanswered requests after 30 seconds.
+Select photos or files on the phone, tap **Share → Huawei Share** and select the PC. Each transfer requires your approval. Check the sender and contents, then click **接收** (Accept) or **拒绝** (Decline). The app declines unanswered requests after 30 seconds.
 
 - **Files and folders** go to `%USERPROFILE%\Downloads\HuaweiShareLocal` by default. Change the destination in Settings. Folder structure is preserved by default.
 - **Text** can be copied with **复制文本** (Copy text).
 - **Transfer history** is available via the clock icon. The app keeps the last 100 entries. Clearing the list leaves your files intact.
-
-## Automatically accept files from your own phone
-
-The app asks for confirmation by default. To enable automatic acceptance, pair your phone in Windows Bluetooth settings. Your PC needs a compatible HMS Core installation and both devices must already be signed in to the same Huawei ID.
-
-1. Click the gear and open **附近手机关联** (Link nearby phone).
-2. Wait for local account verification, check the phone’s identity and link it.
-3. Enable **自动接收这台手机的文件** (Automatically accept files from this phone). Turn off **已关联手机自动接收** in Settings or remove the link at any time.
-
-The app checks the sender on every transfer. If verification times out or the sender cannot be verified, you decide whether to accept. HuaweiShare does not sign you in, register devices in the cloud or bundle Huawei SDKs or services. The [HmsDiscovery](src/share/ShareHmsDiscovery/) helper is built from this repository.
 
 <details>
 <summary>Device missing or waiting for Wi-Fi Direct?</summary>
@@ -77,11 +67,10 @@ Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), [P
 ```powershell
 dotnet run --project .\src\share\CleanShare.Tests\CleanShare.Tests.csproj -c Release
 dotnet run --project .\src\share\CleanShare.LiveProbe\CleanShare.LiveProbe.csproj -c Release -- --self-test
-dotnet run --project .\src\share\ShareHmsDiscovery\ShareHmsDiscovery.csproj -c Release -- --self-test
 .\scripts\publish-huawei-share-single.ps1
 ```
 
-The first three commands use simulated data and loopback connections. The last produces `dist\HuaweiShare-Local\HuaweiShare.exe` and the portable folder `dist\HuaweiShare-Local-win-x64`. Use `-Name` for a fresh output on subsequent builds. Packaging does not register the menu or enable startup.
+The first two commands use simulated data and loopback connections. The last produces `dist\HuaweiShare-Local\HuaweiShare.exe` and the portable folder `dist\HuaweiShare-Local-win-x64`. Use `-Name` for a fresh output on subsequent builds. Packaging does not register the menu or enable startup.
 
 ---
 

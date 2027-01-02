@@ -16,7 +16,6 @@ internal sealed class ShareSettings
     public string ReceiveDirectory { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "HuaweiShareLocal");
     public bool ReceivingEnabled { get; set; } = true;
-    public bool AutoAcceptTrustedSameAccount { get; set; }
     public bool PreserveSubdirectories { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
 

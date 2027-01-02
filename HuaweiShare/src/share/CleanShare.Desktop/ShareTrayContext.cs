@@ -2,7 +2,6 @@ using System.Diagnostics;
 using NearbyShare;
 using CleanShare.LiveProbe;
 using Microsoft.Win32;
-using HmsDiscovery;
 using ReleaseUpdate = CommShare.Desktop.ReleaseUpdate;
 using UpdateDialog = CommShare.Desktop.UpdateDialog;
 
@@ -13,7 +12,6 @@ internal sealed class ShareTrayContext : ApplicationContext
     private readonly ShareSettings settings;
     private readonly TransferHistory history;
     private readonly System.Windows.Forms.Timer channelTimer = new() { Interval = 4000 };
-    private readonly HashSet<string> automatic = [];
     private string? currentApproval;
     private Task<bool>? pendingConsent;
     private bool receiverPaused, receiverReady, receiverLinkActive;
@@ -21,7 +19,7 @@ internal sealed class ShareTrayContext : ApplicationContext
     private readonly TrayMenu menu;
     private string receiverStatus = "正在准备附近接收…";
     private readonly ReceiverEngineClient engine;
-    private readonly NearbyAccountMonitor accounts;
+    private readonly ReceiverSession receiverSession = new();
     private readonly SingleInstanceBridge commandBridge;
     private readonly SynchronizationContext uiContext;
 
@@ -61,14 +59,10 @@ internal sealed class ShareTrayContext : ApplicationContext
         menu.Opening += (_, _) =>
         {
             menu.Receiving.Checked = settings.ReceivingEnabled;
-            menu.AutoAccept.Checked = settings.AutoAcceptTrustedSameAccount;
             menu.Startup.Checked = settings.StartWithWindows;
             menu.Receiving.Enabled = !receiverPaused && !receiverLinkActive && currentApproval == null;
-            menu.AutoAccept.Enabled = settings.AutoAcceptTrustedSameAccount ||
-                settings.ReceivingEnabled && accounts?.Ready == true;
         };
         menu.Receiving.Click += async (_, _) => await ApplyTraySettingAsync(() => settings.ReceivingEnabled = menu.Receiving.Checked, true);
-        menu.AutoAccept.Click += async (_, _) => await ApplyTraySettingAsync(() => settings.AutoAcceptTrustedSameAccount = menu.AutoAccept.Checked);
         menu.Startup.Click += async (_, _) => await ApplyTraySettingAsync(() =>
         {
             ShareSettings.ApplyStartupRegistration(menu.Startup.Checked, DesktopEntry.Path);
@@ -110,7 +104,6 @@ internal sealed class ShareTrayContext : ApplicationContext
                 };
                 if (state == "stopped" && currentApproval != null)
                 {
-                    automatic.Remove(currentApproval);
                     currentApproval = null;
                     toastForm?.DismissPending();
                 }
@@ -126,7 +119,6 @@ internal sealed class ShareTrayContext : ApplicationContext
             OnCompleted = res => PostUi(() =>
             {
                 UpdateTrayIcon(active: true, transferring: false);
-                var completed = res with { AutoAccepted = automatic.Remove(res.SessionId) };
                 currentApproval = null;
                 string name = res.Kind == IncomingOfferKind.Text ? "文本" : res.Files.Count switch
                 {
@@ -136,11 +128,10 @@ internal sealed class ShareTrayContext : ApplicationContext
                 };
                 history.Add(new(DateTimeOffset.Now, name, res.SenderOrPeerName, true, TransferResult.Completed, res.OutputDirectory));
                 sendForm?.HistoryChanged();
-                EnsureToast().ShowCompleted(completed);
+                EnsureToast().ShowCompleted(res);
             }),
             OnFailed = (session, msg) => PostUi(() =>
             {
-                automatic.Remove(session);
                 if (currentApproval == session) currentApproval = null;
                 history.Add(new(DateTimeOffset.Now, "接收文件", "附近设备", true,
                     msg.Contains("取消") ? TransferResult.Cancelled : TransferResult.Failed));
@@ -150,13 +141,6 @@ internal sealed class ShareTrayContext : ApplicationContext
             })
         });
 
-        accounts = new NearbyAccountMonitor(() => engine.AccountObserver);
-        accounts.Changed += state => sendForm?.UpdateAccountState(state);
-        engine.PairedPhoneNearby += () => PostUi(() =>
-        {
-            if (settings.ReceivingEnabled && !receiverPaused && IncomingTrustVerifier.HasLocalPhoneLink)
-                _ = accounts.RefreshAsync();
-        });
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
 
@@ -225,7 +209,7 @@ internal sealed class ShareTrayContext : ApplicationContext
 
     private async Task ApplyTraySettingAsync(Action change, bool sync = false)
     {
-        bool receiving = settings.ReceivingEnabled, automaticBefore = settings.AutoAcceptTrustedSameAccount;
+        bool receiving = settings.ReceivingEnabled;
         bool startup = settings.StartWithWindows;
         try
         {
@@ -236,7 +220,6 @@ internal sealed class ShareTrayContext : ApplicationContext
         catch
         {
             settings.ReceivingEnabled = receiving;
-            settings.AutoAcceptTrustedSameAccount = automaticBefore;
             settings.StartWithWindows = startup;
             try { settings.Save(); } catch { }
             EnsureToast().ShowError("设置未能应用，请检查接收状态和权限。");
@@ -276,13 +259,12 @@ internal sealed class ShareTrayContext : ApplicationContext
 
     private void SetSession(bool? isLocked = null, bool? isSuspended = null)
     {
-        accounts.SetSession(isLocked, isSuspended);
-        if (accounts.Blocked)
+        receiverSession.SetSession(isLocked, isSuspended);
+        if (receiverSession.Blocked)
         {
             sendForm?.PauseSession();
             if (pendingConsent != null) toastForm?.DismissPending();
         }
-        else if (IncomingTrustVerifier.HasLocalPhoneLink) _ = accounts.RefreshAsync();
     }
 
     private void OnAddressChanged(object? sender, EventArgs args) => PostUi(UpdateChannelAvailability);
@@ -307,7 +289,7 @@ internal sealed class ShareTrayContext : ApplicationContext
         if (receiverPaused) return;
         if (receiverLinkActive || currentApproval != null) throw new InvalidOperationException("请先完成接收。");
         channelTimer.Stop();
-        if (engine.IsRunning || engine.AccountObserver != null) accounts.ReceiverChanging();
+        receiverSession.ReceiverChanging();
         if (!settings.ReceivingEnabled)
         {
             await engine.StopAsync();
@@ -317,7 +299,6 @@ internal sealed class ShareTrayContext : ApplicationContext
             return;
         }
         await engine.StartInProcessAsync(RadioBackendKind.Auto);
-        if (IncomingTrustVerifier.HasLocalPhoneLink) _ = accounts.RefreshAsync();
     }
 
     private async Task RequestIntelBoostAsync()
@@ -331,9 +312,8 @@ internal sealed class ShareTrayContext : ApplicationContext
         try
         {
             string exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "HuaweiShare.exe");
-            accounts.ReceiverChanging();
+            receiverSession.ReceiverChanging();
             await engine.StartElevatedWorkerAsync(exe, loopbackNoRunAs: false);
-            if (IncomingTrustVerifier.HasLocalPhoneLink) _ = accounts.RefreshAsync();
             sendForm?.UpdateReceiverSubtitle("正在准备增强广播…");
         }
         catch (Exception ex)
@@ -346,9 +326,9 @@ internal sealed class ShareTrayContext : ApplicationContext
 
     private async Task<bool> HandleIncomingApprovalAsync(IncomingApprovalRequest request, CancellationToken ct)
     {
-        int generation = accounts.Generation;
+        int generation = receiverSession.Generation;
         bool CanReceive() => !ct.IsCancellationRequested && !exiting &&
-            accounts.CanReceive(generation, settings.ReceivingEnabled, receiverPaused);
+            receiverSession.CanReceive(generation, settings.ReceivingEnabled, receiverPaused);
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         PostUi(async () =>
         {
@@ -357,13 +337,6 @@ internal sealed class ShareTrayContext : ApplicationContext
                 if (!CanReceive() || currentApproval != null) { tcs.TrySetResult(false); return; }
                 currentApproval = request.SessionId;
                 var toast = EnsureToast();
-                if (accounts.CanAccept(settings.AutoAcceptTrustedSameAccount, request.IsTrustedSameAccount))
-                {
-                    automatic.Add(request.SessionId);
-                    toast.ShowAutoAccepted(request, () => engine.CancelActiveTransfer());
-                    tcs.TrySetResult(true);
-                    return;
-                }
                 var decision = toast.ShowPendingApprovalAsync(request, () => engine.CancelActiveTransfer());
                 pendingConsent = decision;
                 bool accepted = await decision;
@@ -393,7 +366,6 @@ internal sealed class ShareTrayContext : ApplicationContext
                 {
                     currentApproval = null;
                     pendingConsent = null;
-                    automatic.Remove(request.SessionId);
                 }
                 tcs.TrySetException(ex);
             }
@@ -405,7 +377,6 @@ internal sealed class ShareTrayContext : ApplicationContext
                 {
                     if (currentApproval != request.SessionId) return;
                     currentApproval = null;
-                    automatic.Remove(request.SessionId);
                     toastForm?.DismissPending();
                 });
         });
@@ -433,7 +404,7 @@ internal sealed class ShareTrayContext : ApplicationContext
                 isExplorerMenuInstalled: IsExplorerMenuInstalled,
                 pauseReceiverForSend: PauseReceiverForSendAsync,
                 resumeReceiverAfterSend: ResumeReceiverAfterSendAsync,
-                transfers: history, accountMonitor: accounts);
+                transfers: history);
             sendForm.UpdateReceiverSubtitle(receiverStatus);
         }
         return sendForm;
@@ -450,7 +421,7 @@ internal sealed class ShareTrayContext : ApplicationContext
         {
             if (engine.IsRunning)
             {
-                accounts.ReceiverChanging();
+                receiverSession.ReceiverChanging();
                 await engine.StopAsync();
             }
             ct.ThrowIfCancellationRequested();
@@ -472,7 +443,7 @@ internal sealed class ShareTrayContext : ApplicationContext
 
     private void ShowSendWindow(SharePage? page = null, Point? icon = null)
     {
-        if (accounts.Blocked) return;
+        if (receiverSession.Blocked) return;
         var form = EnsureSendForm();
         if (page != null) form.ShowPage(page.Value);
         _ = form.PresentFromTray(icon);
@@ -524,7 +495,6 @@ internal sealed class ShareTrayContext : ApplicationContext
         SystemEvents.UserPreferenceChanged -= OnSystemThemeChanged;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
-        accounts.Dispose();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnAddressChanged;
         channelTimer.Dispose();
         toastForm?.DismissPending();

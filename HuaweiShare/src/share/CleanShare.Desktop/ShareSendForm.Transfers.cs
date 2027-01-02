@@ -1,72 +1,23 @@
 using CleanShare.LiveProbe;
-using HmsDiscovery;
 using NearbyShare;
 
 namespace CleanShare.Desktop;
 
 internal sealed partial class ShareSendForm
 {
-    private int trustRevision;
-
     internal Task PresentFromTray(Point? icon, Func<Task<List<DiscoveredDeviceView>>>? discover = null)
     {
         // Set the search state before composing the first visible frame. The
         // lookup runs asynchronously and must never hold the window closed.
-        var refresh = RefreshAllAsync(discover);
+        var refresh = ScanDevicesAsync(discover);
         Present(icon);
         return refresh;
     }
 
-    private async Task RefreshAllAsync(Func<Task<List<DiscoveredDeviceView>>>? discover = null)
+    private async Task ScanDevicesAsync(Func<Task<List<DiscoveredDeviceView>>>? discover = null)
     {
         if ((IsPreview && discover == null) || IsDisposed || Locked || scanning ||
-            view is not (View.Home or View.Recipients or View.Settings)) return;
-        await ScanDevicesAsync(RefreshTrustSnapshotAsync(), discover);
-    }
-
-    private async Task RefreshTrustSnapshotAsync()
-    {
-        if (IsPreview || IsDisposed) return;
-        if (accountMonitor != null) await accountMonitor.RefreshAsync();
-        else
-        {
-            try { UpdateAccountState(await IncomingTrustVerifier.QueryTrustSnapshotAsync(lifetime.Token)); }
-            catch { UpdateAccountState(null); }
-        }
-    }
-
-    internal void UpdateAccountState(AccountTrustSnapshot? state)
-    {
-        if (IsDisposed) return;
-        var previous = trustSnapshot;
-        trustSnapshot = state;
-        if (state is null or { Level: AccountTrustLevel.Unavailable } ||
-            previous is { Level: not AccountTrustLevel.Unavailable } &&
-            (previous.Level != state.Level || previous.HasPhoneLink != state.HasPhoneLink))
-        {
-            trustRevision++;
-            pendingPhoneLink?.Cancel();
-            if (view == View.Confirm && returnView == View.NearbyAccount)
-            {
-                confirmation = null;
-                view = returnView;
-                note = "手机或账号状态已变化，请重新核验。";
-            }
-            else if (view == View.NearbyAccount) note = "";
-            if (LocalPeer?.IsLinked == true) selectedDeviceId = null;
-            for (int i = 0; i < devices.Count; i++)
-                devices[i] = devices[i].WithoutTrust();
-        }
-        if (!Visible) return;
-        if (view is View.Settings or View.Recipients ||
-            !inspecting && !sending && view is View.Home or View.NearbyAccount)
-            Render(true);
-    }
-
-    internal async Task ScanDevicesAsync(Task? verification = null, Func<Task<List<DiscoveredDeviceView>>>? discover = null)
-    {
-        if (scanning || IsDisposed) return;
-        int revision = trustRevision;
+            view is not (View.Home or View.Recipients)) return;
         scanning = true;
         if (Visible) Render();
         try
@@ -77,16 +28,10 @@ internal sealed partial class ShareSendForm
                 if (IsDisposed) return;
             }
             var found = await (discover ?? DiscoverAsync)();
-            if (verification != null) await verification;
             if (IsDisposed) return;
-            // A scan that crossed a lock, suspend or trust reset is useful for
-            // manual nearby sharing only, even if the user has since unlocked.
-            bool current = revision == trustRevision && LocalAccountVerified;
-            bool wasLinked = LocalPeer?.IsLinked == true;
             devices.Clear();
-            foreach (var peer in found)
-                devices.Add(!current ? peer.WithoutTrust() : peer with { IsLinked = CanAutoAccept && peer.IsLinked });
-            selectedDeviceId = wasLinked && LocalPeer?.IsLinked != true ? null : SelectOnDiscovery(selectedDeviceId, devices);
+            devices.AddRange(found);
+            selectedDeviceId = KeepSelection(selectedDeviceId, devices);
             localNotice = devices.Count == 0 ? "请解锁手机，开启蓝牙、WLAN 和华为分享。" : "";
         }
         catch
@@ -99,7 +44,7 @@ internal sealed partial class ShareSendForm
         finally
         {
             scanning = false;
-            if (!IsDisposed && Visible && (view == View.NearbyAccount || view is View.Home or View.Recipients)) Render();
+            if (!IsDisposed && Visible && view is View.Home or View.Recipients) Render();
         }
     }
 
@@ -107,15 +52,7 @@ internal sealed partial class ShareSendForm
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         cts.CancelAfter(TimeSpan.FromSeconds(15));
-        AccountScan? accountScan = null;
-        try { accountScan = await AccountScan.StartAsync(cts.Token); } catch { }
-        using var scope = accountScan;
-        var found = await Task.Run(() => PhoneDiscovery.ScanAsync(cts.Token, invite: true, account: accountScan, seconds: 6));
-        AccountMatches? matches = null;
-        if (accountScan != null)
-        {
-            try { matches = await accountScan.FinishAsync(cts.Token); } catch { }
-        }
+        var found = await Task.Run(() => PhoneDiscovery.ScanAsync(cts.Token, invite: true, seconds: 6));
 
         cachedCandidates.Clear();
         var now = DateTimeOffset.UtcNow;
@@ -124,14 +61,10 @@ internal sealed partial class ShareSendForm
                      .GroupBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
                      .Select(g => PhoneGatt.SelectTargetCandidate(g, g.Key))
                      .OfType<PhoneCandidate>()
-                     .OrderByDescending(x => matches?.IsCandidate(x.Address, x.AddressType) == true)
-                     .ThenByDescending(x => x.Reports))
+                     .OrderByDescending(x => x.Reports))
         {
-            bool same = matches?.IsCandidate(p.Address, p.AddressType) == true;
             cachedCandidates[p.Id] = (p, now);
-            result.Add(new DiscoveredDeviceView(p.Id, p.Name ?? $"华为设备 {p.Id[..Math.Min(4, p.Id.Length)]}", same, p.CanConnect, p.Reports,
-                matches?.CanAssociate(p.Address, p.AddressType) == true,
-                matches?.IsLinked(p.Address, p.AddressType) == true));
+            result.Add(new DiscoveredDeviceView(p.Id, p.Name ?? $"华为设备 {p.Id[..Math.Min(4, p.Id.Length)]}", p.CanConnect));
         }
         return result;
     }

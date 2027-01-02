@@ -1,9 +1,9 @@
 namespace CommShare.Desktop;
 
-internal enum AutoConnectMode { Off, SameAccount, Offline }
+internal enum AutoConnectMode { Off, Offline }
 
 // All transitions run on the tray thread, including the final decision after
-// asynchronous network and account checks have completed.
+// asynchronous network checks have completed.
 internal sealed class AutoConnectPolicy(AutoConnectMode mode)
 {
     internal AutoConnectMode Mode { get; private set; } = mode;
@@ -20,11 +20,11 @@ internal sealed class AutoConnectPolicy(AutoConnectMode mode)
     }
 
     internal bool CanAutoConnect(bool canUseSavedPhone, bool grantReady, bool hasActiveSession,
-        long nowMs, bool proximityOverride = false)
+        long nowMs, bool waking = false)
     {
         if (Mode == AutoConnectMode.Off || Paused || !canUseSavedPhone || !grantReady || hasActiveSession)
             return false;
-        return nowMs >= nextAllowedMs || (proximityOverride && lastAttemptMs > 0 && nowMs - lastAttemptMs >= 15000);
+        return nowMs >= nextAllowedMs || (waking && lastAttemptMs > 0 && nowMs - lastAttemptMs >= 15000);
     }
 
     internal void RecordAttempt(long nowMs)
@@ -56,28 +56,18 @@ internal sealed class AutoConnectPolicy(AutoConnectMode mode)
     internal int RemainingRetryMs(long nowMs) =>
         retryScheduled ? (int)Math.Max(0, nextAllowedMs - nowMs) : 0;
 
-    internal int? RecordSessionEnd(string? failedAt, bool needsPairing, bool cancelled, long nowMs,
-        bool accountSession = false)
+    internal int? RecordSessionEnd(string? failedAt, bool needsPairing, bool cancelled, long nowMs)
     {
         retryScheduled = false;
         if (cancelled) return null;
         if (needsPairing || failedAt is "trust" or "identity-mismatch" or "local-binding" or "proof-failed"
-            or "group-unavailable" or "account-mismatch" or "mobile-rejected" or "direct-rejected" or "firewall")
+            or "group-unavailable" or "mobile-rejected" or "direct-rejected" or "firewall")
         {
             Paused = true;
             return null;
         }
         if (Paused || Mode == AutoConnectMode.Off) return null;
         transientFailures = Math.Min(transientFailures + 1, 3);
-        // One retry after a transient link failure. The coordinator opens a
-        // new HMS session before requesting the engine to connect again.
-        if (accountSession && Mode == AutoConnectMode.SameAccount && transientFailures == 1 &&
-            failedAt is "wifi-direct-lost" or "mobile-timeout" or "bluetooth-lost")
-        {
-            retryScheduled = true;
-            nextAllowedMs = nowMs + 3000;
-            return 3000;
-        }
         if (Mode == AutoConnectMode.Offline && transientFailures <= 2 &&
             failedAt is "bluetooth" or "bluetooth-lost" or "bluetooth-busy" or "direct-setup" or "direct-busy"
                 or "interface-timeout" or "interface-exchange" or "phone-join" or "mobile-timeout" or "data-channel"

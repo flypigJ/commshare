@@ -73,7 +73,6 @@ internal sealed class SharingWindow : Form
     private bool pinSubmitted;
     private bool stopping;
     private bool reconnecting;
-    private bool sessionRequiresAccountProof;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool CheckNetworkBeforeRetry { get; set; }
     private bool quitWhenStopped;
@@ -305,25 +304,16 @@ internal sealed class SharingWindow : Form
 
     internal bool IsSessionActive => session.HasValue;
     internal bool IsGrantReady => grant.Ready && !installingDriver && NpcapSetup.Installed;
-    internal bool NeedsUnboundDiscovery => !IsDisposed && !quitWhenStopped && !HasPairing() &&
-        pairing is null && !session.HasValue;
 
-    internal void StartAutoSharing(bool requireAccountProof)
+    internal void StartAutoSharing()
     {
         if (!CanUseSavedPhone || session.HasValue || !IsGrantReady) return;
         Run(() =>
         {
             notice = null;
-            StartSharing(requireAccountProof ? SharingTrigger.Automatic : SharingTrigger.Offline, requireAccountProof);
+            StartSharing(SharingTrigger.Offline);
             RefreshState();
         });
-    }
-
-    internal void SetBackgroundAccountCandidate(NearbyDevice? candidate)
-    {
-        discovery.SeedAccountCandidate(candidate);
-        if (!IsDisposed && !session.HasValue && pairing is null && !HasTarget())
-            Run(RefreshState);
     }
 
     internal async Task ApplyTileCommandAsync(TileCommand command)
@@ -674,14 +664,12 @@ internal sealed class SharingWindow : Form
         }
     }
 
-    private void StartSharing(SharingTrigger trigger = SharingTrigger.Manual, bool requireAccountProof = false,
-        bool preferPhone = false)
+    private void StartSharing(SharingTrigger trigger = SharingTrigger.Manual, bool preferPhone = false)
     {
         if (!IsGrantReady) return;
         EnsureSessionWatcher();
         Guid id = Guid.NewGuid();
-        grant.Start(id, requireAccountProof);
-        sessionRequiresAccountProof = requireAccountProof;
+        grant.Start(id);
         requestedAt = DateTimeOffset.UtcNow;
         notifications.Begin(trigger);
         traffic.Reset();
@@ -812,7 +800,7 @@ internal sealed class SharingWindow : Form
     private void ForgetPhone()
     {
         foreach (string name in new[] { "binding.dpapi", "pending-binding-seed.dpapi", "phone.txt", "phone-name.txt",
-            SameAccountTrustStore.ExpectedFileName, SameAccountTrustStore.VerifiedPeerFileName, RfcommChannelCache.FileName })
+            RfcommChannelCache.FileName, "expected-account-proof.dpapi", "peer-account-proof.dpapi" })
             File.Delete(Path.Combine(ProductStorage.Pairing, name));
         needsPairing = failedSession = false;
         SetUsage(null);
@@ -1239,8 +1227,7 @@ internal sealed class SharingWindow : Form
         session = null;
         SetUsage(finalUsage, ended: true);
         bool transient = action == "wifi-direct-lost" || (action == "sharing" && failedAt is "mobile-timeout" or "bluetooth-lost");
-        // A same-account reconnect must obtain a fresh local proof from the coordinator.
-        if (phase == "failed" && transient && !sessionRequiresAccountProof && !CheckNetworkBeforeRetry && !needsPairing && !stopping &&
+        if (phase == "failed" && transient && !CheckNetworkBeforeRetry && !needsPairing && !stopping &&
             !reconnecting && !quitWhenStopped && grant.Ready)
         {
             StartSharing(SharingTrigger.Retry);
@@ -1265,7 +1252,6 @@ internal sealed class SharingWindow : Form
             _ => failedAt switch
             {
                 "firewall" => "防火墙未允许手机直连",
-                "account-mismatch" => "手机未登录同一华为账号",
                 "trust" => "手机未接受原配对",
                 "identity-mismatch" => "手机身份已变更，请核对设备",
                 "local-binding" => "无法读取配对记录",

@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using HmsDiscovery;
 using NearbyShare;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.Advertisement;
@@ -80,7 +79,7 @@ internal static class PhoneDiscovery
 
     public static async Task<PhoneCandidate[]> ScanAsync(CancellationToken token, bool diagnostics = false,
         ulong? pairedAddress = null, bool legacyOnly = false, bool invite = false,
-        AccountScan? account = null, int seconds = 8)
+        int seconds = 8)
     {
         var seen = new Dictionary<(ulong, BluetoothAddressType), PhoneCandidate>();
         bool closed = false;
@@ -117,12 +116,6 @@ internal static class PhoneDiscovery
             {
                 byte[] raw = BluetoothDiscovery.Bytes(field.Data);
                 if (raw is [0x35, 0xfe, ..]) { Count("service-FE35"); service = true; parts.Add(("ServiceData", raw[2..])); }
-                else if (raw is [0xee, 0xfd, ..])
-                {
-                    Count($"FDEE/{raw.Length}");
-                    account?.Observe(args.BluetoothAddress, args.BluetoothAddressType, raw);
-                }
-                else if (raw is [0xf8, 0xfc, ..]) Count($"FCF8/{raw.Length}");
             }
             if (!service && parts.Count == 0) return;
             lock (seen)
@@ -139,7 +132,6 @@ internal static class PhoneDiscovery
                 candidate.Reports++;
                 foreach (var part in parts)
                 {
-                    account?.Observe(id.Item1, id.Item2, part.Bytes);
                     try
                     {
                         var peer = DiscoveryCodec.Parse(id.Item1, id.Item2.ToString(), args.RawSignalStrengthInDBm,
@@ -175,37 +167,15 @@ internal static class PhoneDiscovery
         lock (seen) return seen.Values.Where(x => x.HasService || x.Kinds.Count != 0 || x.InvalidFields > 0).ToArray();
     }
 
-    public static async Task<int> ListAsync(bool legacyOnly = false, bool invite = false, bool accountOnly = false)
+    public static async Task<int> ListAsync(bool legacyOnly = false, bool invite = false)
     {
         try
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
             var token = deadline.Token;
-            AccountScan? scan = null;
-            if (invite && !legacyOnly)
-            {
-                try { scan = await AccountScan.StartAsync(token); }
-                catch (Exception ex) when (!accountOnly) { Console.Error.WriteLine($"普通发现。{ex.Message}"); }
-            }
-            using var scope = scan;
-            if (scan != null) Console.WriteLine("HMS 已登录，正在匹配附近的账号广播。");
-            var phones = await ScanAsync(token, !accountOnly, legacyOnly: legacyOnly, invite: invite,
-                account: scan, seconds: accountOnly ? 12 : 8);
-            AccountMatches? matches = null;
-            if (scan != null)
-            {
-                try { matches = await scan.FinishAsync(token); }
-                catch (Exception ex) when (!accountOnly) { Console.Error.WriteLine($"已忽略账号匹配。{ex.Message}"); }
-            }
-            bool Matched(PhoneCandidate phone) => matches?.IsCandidate(phone.Address, phone.AddressType) == true;
-            if (matches != null)
-                Console.WriteLine($"账号摘要匹配 {matches.ReportCount} 条广播，{matches.AddressCount} 个地址，关联已配对手机 {matches.PairedPhoneCount} 台，可分享候选 {phones.Count(p => p.CanConnect && Matched(p))} 台。仅供筛选，仍需核对设备。");
-            if (accountOnly)
-            {
-                phones = phones.Where(p => Matched(p) && p.CanConnect).ToArray();
-            }
-            foreach (var phone in phones.OrderByDescending(Matched))
-                Console.WriteLine($"{phone.Id} FE35={phone.HasService} kinds={string.Join(',',phone.Kinds.Order().Select(k => k.ToString("X2")))} keys={phone.Keys.Count} invalid={phone.InvalidFields} reports={phone.Reports} type={phone.AddressType} connectable={phone.Connectable} ready={phone.CanConnect} name={phone.Name ?? "—"}{(Matched(phone) ? "  [HMS 账号候选]" : "")}");
+            var phones = await ScanAsync(token, diagnostics: true, legacyOnly: legacyOnly, invite: invite);
+            foreach (var phone in phones)
+                Console.WriteLine($"{phone.Id} FE35={phone.HasService} kinds={string.Join(',',phone.Kinds.Order().Select(k => k.ToString("X2")))} keys={phone.Keys.Count} invalid={phone.InvalidFields} reports={phone.Reports} type={phone.AddressType} connectable={phone.Connectable} ready={phone.CanConnect} name={phone.Name ?? "—"}");
             if (!phones.Any(x => x.CanConnect)) Console.WriteLine("没有可验证的接收端，请检查手机华为分享的可见性。");
             return phones.Any(x => x.CanConnect) ? 0 : 3;
         }

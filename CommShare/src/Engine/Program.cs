@@ -84,7 +84,7 @@ for (int i = 0; i < args.Length; i += 2)
         "--exclusive-default-test" or "--fast-link" or "--host-route" or "--internet-sharing" or
         "--internet-status" or "--internet-stop-file" or "--network" or "--output" or
         "--p2p-profile" or "--phone-route" or "--privileged-routes" or "--progress" or
-        "--raw-p2p-probe" or "--raw-tcp-probe" or "--require-account-proof" or "--seconds" or
+        "--raw-p2p-probe" or "--raw-tcp-probe" or "--seconds" or
         "--start-tick" or "--state" or "--target-file" or "--wintun-dll" or
         "--wintun-dns-probe" or "--wintun-multiflow-probe" or "--wintun-tcp-probe") ||
         !options.TryAdd(args[i][2..], args[i+1]))
@@ -106,7 +106,6 @@ bool wintunTcpProbe=options.GetValueOrDefault("wintun-tcp-probe","false")=="true
 bool wintunMultiFlow=options.GetValueOrDefault("wintun-multiflow-probe","false")=="true",wintunMultiFlowPassed=false;
 bool internetSharing=options.GetValueOrDefault("internet-sharing","false")=="true",internetSharingStarted=false,internetSharingCompleted=false;
 bool fastLink=options.GetValueOrDefault("fast-link","false")=="true";
-bool requireAccountProof=options.GetValueOrDefault("require-account-proof","false")=="true";
 bool internetReady = false, internetStopRequested = false;
 SharingEnd sharingEnd = SharingEnd.Normal;
 if(internetSharing&&((!fastLink&&(!rawProbe||!rawTcpProbe))||!options.ContainsKey("wintun-dll")||!options.ContainsKey("internet-status")||!options.ContainsKey("internet-stop-file")))throw new ArgumentException("Internet sharing requires fast-link or raw transport checks, Wintun and explicit status/stop paths.");
@@ -615,8 +614,7 @@ try
         return new{requestNetwork,userPackets,singlePhysicalBrReader=true,physicalReadStatistics=context.Transport.GetReadStatistics(),routedFrames=inbox.PostedFrames,consumedRoutedFrames=inbox.ReceivedFrames,legacyEndpointReady=group.LegacyEndpointReady,peerMacSpecificWinRtRequestAccepted=group.PeerAssociationAccepted,goConnectRequestSent=sent,ownedDisconnectSent=disconnected,tcpAccepted=client is not null,tcpAuthentication=tcpResult,fullCommunicationSharingReady=false,events=events.ToArray()};
     }
     var authReport = await IndependentAuthentication.RunAsync(activeBr, identity, binding, cancel.Token,
-        continuation: RunAuthenticatedContinuation, preparingServices: preparingServices,
-        targetBluetoothAddress: bt, accountProofStateDirectory: state, requireAccountProof: requireAccountProof);
+        continuation: RunAuthenticatedContinuation, preparingServices: preparingServices);
     if (activeBr.UsedPreferredChannel && RfcommChannelCache.CanRetryWithSdp(authReport))
     {
         RfcommChannelCache.Clear(state);
@@ -625,8 +623,7 @@ try
         using var sdpBr = await ConnectPhoneAsync(0);
         Progress("authentication");
         authReport = await IndependentAuthentication.RunAsync(sdpBr, identity, binding, cancel.Token,
-            continuation: RunAuthenticatedContinuation, preparingServices: preparingServices,
-            targetBluetoothAddress: bt, accountProofStateDirectory: state, requireAccountProof: requireAccountProof);
+            continuation: RunAuthenticatedContinuation, preparingServices: preparingServices);
         if (internetSharing && authReport.GetValueOrDefault("authenticated") is true && sdpBr.RemoteChannel is uint refreshedCh)
             RfcommChannelCache.Write(state, address, refreshedCh);
     }
@@ -634,8 +631,6 @@ try
     {
         RfcommChannelCache.Write(state, address, ch);
     }
-    if (authReport.GetValueOrDefault("outcome") is "PeerAccountMismatch")
-        report["failureStage"] = "account-mismatch";
     report["authentication"] = authReport;
 }
 catch(Exception e){if(e is System.ComponentModel.Win32Exception permission&&permission.NativeErrorCode is 5 or 1223 or 740){requiresAdministrator=true;report["administratorAuthorizationError"]=permission.NativeErrorCode;}report["error"]=new{type=e.GetType().Name,method=e.TargetSite?.Name,hresult=e.HResult,socketError=e is SocketException se?se.SocketErrorCode.ToString():null,nativeError=e is System.ComponentModel.Win32Exception native?(int?)native.NativeErrorCode:null};}

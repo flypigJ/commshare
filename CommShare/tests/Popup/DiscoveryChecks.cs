@@ -15,7 +15,6 @@ internal static partial class PopupChecks
         internal int Starts;
         internal NearbyDevice[] Found = [];
         internal bool Searching, Failed;
-        public void SeedAccountCandidate(NearbyDevice? candidate) { }
         public void Start() { Starts++; Found = []; Searching = true; Failed = false; }
         public void Stop() => Searching = false;
         public (NearbyDevice[], bool, bool) Snapshot() => (Found, Searching, Failed);
@@ -28,7 +27,7 @@ internal static partial class PopupChecks
         const ushort phone = (ushort)BluetoothMajorClass.Phone;
         const string alias = "小杰的手机";
         var renamed = PhoneDiscovery.Candidate(alias, address, phone, null, null);
-        if (renamed is not { Name: alias, Address: address, AccountCandidate: false } ||
+        if (renamed is not { Name: alias, Address: address } ||
             PhoneDiscovery.Candidate("My phone", address, phone, "", "") is null ||
             PhoneDiscovery.Candidate("Mate 80 Pro Max", address, phone, null, null) is null)
             throw new Exception("A phone with no manufacturer or model must remain discoverable after a rename.");
@@ -223,7 +222,7 @@ internal static partial class PopupChecks
             Save(stage);
         }
         Check(false, "empty");
-        var one = new NearbyDevice("华为 Pura 80 Pro", "00:00:00:00:00:01") { AccountCandidate = true };
+        var one = new NearbyDevice("华为 Pura 80 Pro", "00:00:00:00:00:01");
         search.Found = [one];
         Check(true, "single");
         CheckBox[] Phones() => picker.Controls.OfType<CheckBox>().Where(c => c.Visible).OrderBy(c => c.Left).ToArray();
@@ -237,7 +236,7 @@ internal static partial class PopupChecks
             Math.Abs(phones[0].Width - phones[1].Width) > 1 || phones[0].Left != 0 || phones[1].Right != picker.Width ||
             !phones[0].Checked || phones[1].Checked || picker.SelectedItem != one ||
             picker.Controls.OfType<Button>().Any(c => c.Visible))
-            throw new Exception("Two phones should share one row with the same-account phone selected.");
+            throw new Exception("Two phones should share one row with the original selection preserved.");
         if (capture)
         {
             // Hit the second device directly without moving the user's mouse.
@@ -286,7 +285,7 @@ internal static partial class PopupChecks
         retry.PerformClick();
         Check(false, "rescan");
         const string sameName = "HUAWEI Mate 80 Pro Max";
-        search.Found = [one with { Name = sameName, AccountCandidate = false }, two with { Name = sameName }];
+        search.Found = [one with { Name = sameName }, two with { Name = sameName }];
         Check(false, "same-name");
         if (Phones()[0].AccessibleName?.Contains("00:01") != true || Phones()[1].AccessibleName?.Contains("00:02") != true)
             throw new Exception("Identically named phones must be distinguishable.");

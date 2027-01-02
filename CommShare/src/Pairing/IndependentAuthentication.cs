@@ -7,14 +7,11 @@ namespace HwCommShare.Independent;
 
 public static class IndependentAuthentication
 {
-    private sealed class AccountMismatchException() : Exception("Peer Huawei account does not match the current local HMS account.");
-
     public static async Task<Dictionary<string, object?>> RunAsync(IBrSessionTransport transport,
         LocalIdentity identity, IndependentBinding binding, CancellationToken cancellationToken, bool probeSession = false,
         bool negotiateCapability = false, string? captureRilDirectory = null, bool initializeRil = false,
         string? captureControlDirectory = null, bool setupNetwork = false, bool setupDataCall = false, bool probeP2pInterface = false, Func<AuthenticatedSessionContext, CancellationToken, Task<object>>? continuation = null, LocalP2pServiceProfile? p2pServices = null,
-        Task<LocalP2pServiceProfile?>? preparingServices = null, string? targetBluetoothAddress = null,
-        string? accountProofStateDirectory = null, bool requireAccountProof = false)
+        Task<LocalP2pServiceProfile?>? preparingServices = null)
     {
         if (continuation is not null && (probeSession || probeP2pInterface || negotiateCapability || initializeRil || setupNetwork || setupDataCall))
             throw new ArgumentException("An authenticated continuation cannot share ownership with another probe.");
@@ -33,7 +30,6 @@ public static class IndependentAuthentication
         };
         string stage = "IdentityExchange";
         byte[] key = [];
-        byte[]? peerProof = null;
         byte[] ownNodeInfoPayload = [];
         AuthenticationFrame? pendingNodeInfo = null;
         PeerNodeInfoClaims? claims = null;
@@ -64,37 +60,6 @@ public static class IndependentAuthentication
                 if (jsonBytes.Span[^1] == 0) jsonBytes = jsonBytes[..^1];
                 using (var nodeJson = JsonDocument.Parse(jsonBytes))
                     peerNetworkId = nodeJson.RootElement.TryGetProperty("NETWORK_ID", out var net) ? net.GetString() : null;
-                bool peerAccountPresent = claims.AuthVersion >= 2 && SameAccountTrustStore.IsNonAnonymousAccountHashHex(claims.AccountHash);
-                report["peerAccountPresent"] = peerAccountPresent;
-                if (accountProofStateDirectory is not null && targetBluetoothAddress is not null)
-                {
-                    byte[]? expected = null;
-                    try
-                    {
-                        if (peerAccountPresent)
-                        {
-                            peerProof = SameAccountTrustStore.ComputeTagFromAccountHashHex(
-                                claims.AccountHash!, identity.DeviceId, binding.PeerConnDeviceId, targetBluetoothAddress);
-                        }
-                        if (requireAccountProof)
-                        {
-                            expected = SameAccountTrustStore.ReadExpectedProof(accountProofStateDirectory);
-                            bool matched = peerProof is not null && expected is not null &&
-                                SameAccountTrustStore.Matches(peerProof, expected);
-                            report["accountMatched"] = matched;
-                            if (!matched) throw new AccountMismatchException();
-                        }
-                    }
-                    finally
-                    {
-                        if (expected is not null) CryptographicOperations.ZeroMemory(expected);
-                    }
-                }
-                else if (requireAccountProof)
-                {
-                    report["accountMatched"] = false;
-                    throw new AccountMismatchException();
-                }
                 nodeInfoReceived = true;
                 report["nodeInfoVerified"] = true;
                 await Write(AuthConversation.CreateCloseAck(authSequence, NextSequence()));
@@ -110,17 +75,6 @@ public static class IndependentAuthentication
             {
                 if (crypto.Authenticated && nodeInfoReceived && closeAckReceived)
                 {
-                    // Do not publish a new account match before both sides accept the NodeInfo exchange.
-                    if (successDrainUntil is null && accountProofStateDirectory is not null && targetBluetoothAddress is not null)
-                    {
-                        if (peerProof is null) SameAccountTrustStore.ClearVerifiedPeerProof(accountProofStateDirectory);
-                        else
-                        {
-                            SameAccountTrustStore.WriteVerifiedPeerProof(accountProofStateDirectory, peerProof);
-                            CryptographicOperations.ZeroMemory(peerProof);
-                            peerProof = null;
-                        }
-                    }
                     report["authenticated"] = true;
                     report["authenticatedAuthForm"] = 0;
                     report["outcome"] = "IndependentSoftBusAuthenticationCompleted";
@@ -296,7 +250,6 @@ public static class IndependentAuthentication
                 else throw new InvalidDataException("Unexpected HiChain message.");
             }
         }
-        catch (AccountMismatchException) { report["outcome"] = "PeerAccountMismatch"; report["authenticated"] = false; }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { report["outcome"] = stage == "AuthenticatedContinuation" ? "ContinuationDeadline" : "AuthenticationDeadline"; }
         catch (TimeoutException) { report["outcome"] = stage == "AuthenticatedContinuation" ? "ContinuationDeadline" : "AuthenticationDeadline"; }
         catch (EndOfStreamException) { if (successDrainUntil is null) report["outcome"] = "PeerClosed"; }
@@ -311,7 +264,6 @@ public static class IndependentAuthentication
         {
             deadline.Cancel();
             if (read is not null) { try { await read; } catch { } }
-            if (peerProof is not null) CryptographicOperations.ZeroMemory(peerProof);
             CryptographicOperations.ZeroMemory(key);
         }
         if (nodeInfoReceived && !closeAckReceived && report["outcome"] is "PeerClosed" or "AuthenticationDeadline")

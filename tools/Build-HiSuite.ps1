@@ -35,7 +35,7 @@ function Assert-ApplicationPayload([string]$File) {
         if ($name -match '(^|/)(dotnet\.exe|coreclr\.dll|clrjit\.dll|hostfxr\.dll|hostpolicy\.dll|System\.[^/]+\.dll|Microsoft\.UI\.Xaml.*|Microsoft\.WindowsAppRuntime.*|Microsoft\.WinUI.*)$') {
             throw "Runtime bundled in $File ($name)"
         }
-        if (!$name -or $name -match '(^|/)(hmscore|hwaccount|hwdistributed|(?:lib)?(?:huks|softbus)|huaweipc)|\.(msi|hap|appx|msix|pfx|p12|key|dpapi|db|log)$') {
+        if (!$name -or $name -match '(^|/)((?:share)?hmsdiscovery|hmscore|hwaccount|hwdistributed|(?:lib)?(?:huks|softbus)|huaweipc)|\.(msi|hap|appx|msix|pfx|p12|key|dpapi|db|log)$') {
             throw "Unexpected component in $File ($name)"
         }
     }

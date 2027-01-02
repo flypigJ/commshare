@@ -16,12 +16,6 @@ internal static partial class PopupChecks
             UpdateChecks.RunAsync(args[0] == "--check-updates-live").GetAwaiter().GetResult();
             return;
         }
-        if (args is ["--check-local-trust"])
-        {
-            CheckAccountTrust();
-            Console.WriteLine("Passed: local verification failure, timeout and manual fallback.");
-            return;
-        }
         if (args is ["--check-startup"])
         {
             CheckStartup();
@@ -94,25 +88,6 @@ internal static partial class PopupChecks
             Console.WriteLine($"Taskbar glyph verified: area={area} fourStates=true nativeHitTarget=true hiddenOnWifi=true");
             return;
         }
-        if (args is ["--account-scan"])
-        {
-            // Explicit device check. Do not create or change a pairing.
-            using var discovery = new PhoneDiscovery();
-            discovery.Start();
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            while (true)
-            {
-                var snapshot = discovery.Snapshot();
-                int count = snapshot.Devices.Count(p => p.AccountCandidate);
-                if (count > 0 || clock.Elapsed >= TimeSpan.FromSeconds(25))
-                {
-                    Console.WriteLine($"phones={snapshot.Devices.Length} accountCandidates={count} failed={snapshot.Failed} elapsedMs={clock.ElapsedMilliseconds}");
-                    Environment.ExitCode = count > 0 && snapshot.Devices[0].AccountCandidate ? 0 : 1;
-                    return;
-                }
-                Thread.Sleep(50);
-            }
-        }
         if (args is ["--capture-ui", var outDir])
         {
             ApplicationConfiguration.Initialize();
@@ -184,7 +159,7 @@ internal static partial class PopupChecks
                     throw new Exception("Missing drivers must not add controls or disable Start sharing.");
                 CaptureWindow(popup, Path.Combine(outDir, "popup-driver.png"));
                 popup.ConnectSavedPhoneAsync(atLogin: true).GetAwaiter().GetResult();
-                popup.StartAutoSharing(false);
+                popup.StartAutoSharing();
                 if (NpcapSetup.Prompts != 0 || popup.IsSessionActive)
                     throw new Exception("Background connections must never prompt for a driver.");
                 NpcapSetup.Confirmation = new();
@@ -298,6 +273,11 @@ internal static partial class PopupChecks
                 return;
             }
             if (args is not ["--check-tile", _]) SeedPairing();
+            if (args is ["--check-tray"])
+            {
+                CheckTrayActivation();
+                return;
+            }
             if (args is ["--check-discovery" or "--check-discovery-96", var path])
             {
                 CheckDiscovery(path, args[0] == "--check-discovery");

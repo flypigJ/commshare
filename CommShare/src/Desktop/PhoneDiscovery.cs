@@ -4,25 +4,22 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Enumeration;
-using HmsDiscovery;
 
 namespace CommShare.Desktop;
 
 internal sealed record NearbyDevice(string Name, string Address)
 {
-    public bool AccountCandidate { get; init; }
-    public override string ToString() => AccountCandidate ? $"[同账号] {Name}" : Name;
+    public override string ToString() => Name;
 }
 
 internal interface IPhoneDiscovery : IDisposable
 {
-    void SeedAccountCandidate(NearbyDevice? candidate);
     void Start();
     void Stop();
     (NearbyDevice[] Devices, bool Searching, bool Failed) Snapshot();
 }
 
-internal sealed class PhoneDiscovery(AutoConnectTrust? account = null) : IPhoneDiscovery
+internal sealed class PhoneDiscovery : IPhoneDiscovery
 {
     private const string AddressProperty = "System.Devices.Aep.DeviceAddress";
     private const string PresentProperty = "System.Devices.Aep.IsPresent";
@@ -42,75 +39,19 @@ internal sealed class PhoneDiscovery(AutoConnectTrust? account = null) : IPhoneD
     private readonly HashSet<DeviceWatcher> watchers = [];
     private long startedAt;
     private bool failed;
-    private CancellationTokenSource? scanning;
-    private AccountMatches? matches;
-    private NearbyDevice? preDiscoveredAccountPhone;
-    private int accountRevision;
-
-    // Keep the ordinary Windows watchers and their results when HMS fails.
-    internal void InvalidateAccount(bool cancelScan = true)
-    {
-        lock (gate)
-        {
-            if (cancelScan) accountRevision++;
-            preDiscoveredAccountPhone = null;
-            matches = null;
-        }
-    }
-
-    public void SeedAccountCandidate(NearbyDevice? candidate)
-    {
-        lock (gate) preDiscoveredAccountPhone = candidate;
-    }
 
     public void Start()
     {
         Stop();
-        var limit = new CancellationTokenSource(TimeSpan.FromSeconds(28));
-        var token = limit.Token;
         lock (gate)
         {
             observed.Clear();
-            matches = null;
-            preDiscoveredAccountPhone = null;
-            scanning = limit;
             failed = false;
             startedAt = Stopwatch.GetTimestamp();
         }
         // Windows requests active BR/EDR inquiry only in its unpaired selector.
         StartWatcher(paired: true);
         StartWatcher(paired: false);
-        _ = ScanAccountsAsync(limit, token, accountRevision);
-    }
-
-    private async Task ScanAccountsAsync(CancellationTokenSource limit, CancellationToken token, int revision)
-    {
-        try
-        {
-            if (account != null && !await account.CheckAsync(token)) return;
-            var result = await AccountScan.WatchAsync(
-                TimeSpan.FromSeconds(24),
-                progress =>
-                {
-                    lock (gate)
-                        if (scanning == limit && revision == accountRevision && !token.IsCancellationRequested)
-                            matches = progress;
-                },
-                invitePairedPhones: true, token: token);
-            lock (gate)
-                if (scanning == limit && revision == accountRevision && !token.IsCancellationRequested)
-                    matches = result;
-        }
-        catch (Exception ex)
-        {
-            lock (gate)
-            {
-                if (scanning != limit || revision != accountRevision) return;
-                matches = null;
-                preDiscoveredAccountPhone = null;
-            }
-            if (ex is HmsAccountException && !token.IsCancellationRequested) account?.ReportFailure(ex);
-        }
     }
 
     private void StartWatcher(bool paired)
@@ -135,27 +76,17 @@ internal sealed class PhoneDiscovery(AutoConnectTrust? account = null) : IPhoneD
 
     public (NearbyDevice[] Devices, bool Searching, bool Failed) Snapshot()
     {
-        if (scanning != null && Stopwatch.GetElapsedTime(startedAt) >= TimeSpan.FromSeconds(30)) Stop();
+        if (startedAt != 0 && Stopwatch.GetElapsedTime(startedAt) >= TimeSpan.FromSeconds(30)) Stop();
         lock (gate)
         {
-            var observedDevices = observed.Values
+            var devices = observed.Values
                 .Where(item => item.Properties.GetValueOrDefault(PresentProperty) is not false)
                 .Select(item => Candidate(item.Name, item.Properties.GetValueOrDefault(AddressProperty),
                     item.Properties.GetValueOrDefault(ClassProperty), item.Properties.GetValueOrDefault(ManufacturerProperty) as string,
                     item.Properties.GetValueOrDefault(ModelProperty) as string))
-                .OfType<NearbyDevice>();
-            if (preDiscoveredAccountPhone is { } seededPhone)
-                observedDevices = observedDevices.Prepend(seededPhone);
-            var devices = observedDevices
+                .OfType<NearbyDevice>()
                 .DistinctBy(device => device.Address)
-                .Select(device =>
-                    matches?.IsPairedPhone(ulong.Parse(device.Address.Replace(":", ""),
-                        NumberStyles.HexNumber, CultureInfo.InvariantCulture)) == true ||
-                    (preDiscoveredAccountPhone is { AccountCandidate: true } seeded &&
-                        string.Equals(seeded.Address, device.Address, StringComparison.OrdinalIgnoreCase))
-                    ? device with { AccountCandidate = true } : device)
-                .OrderByDescending(device => device.AccountCandidate)
-                .ThenBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase)
+                .OrderBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase)
                 .ThenBy(device => device.Address, StringComparer.Ordinal)
                 .ToArray();
             bool searching = watchers.Any(watcher => watcher.Status is DeviceWatcherStatus.Started
@@ -180,7 +111,7 @@ internal sealed class PhoneDiscovery(AutoConnectTrust? account = null) : IPhoneD
         if (!string.IsNullOrWhiteSpace(manufacturer) ? !HuaweiBrand.IsMatch(manufacturer) : HonorBrand.IsMatch(name))
             return null;
         // Windows often supplies only the phone class and a user-chosen name.
-        // Model text is a fallback for unclassified devices, never proof of account ownership.
+        // Model text is a fallback for unclassified devices.
         if (!phone && !PhoneFamily.IsMatch(name.Trim()) && !PhoneFamily.IsMatch(model?.Trim() ?? ""))
             return null;
         string compact = value.Replace(":", "").Replace("-", "");
@@ -194,18 +125,12 @@ internal sealed class PhoneDiscovery(AutoConnectTrust? account = null) : IPhoneD
     public void Stop()
     {
         DeviceWatcher[] previous;
-        CancellationTokenSource? limit;
         lock (gate)
         {
-            limit = scanning;
-            scanning = null;
-            matches = null;
-            preDiscoveredAccountPhone = null;
+            startedAt = 0;
             previous = watchers.ToArray();
             watchers.Clear();
         }
-        limit?.Cancel();
-        limit?.Dispose();
         foreach (var watcher in previous)
         {
             watcher.Added -= Added;

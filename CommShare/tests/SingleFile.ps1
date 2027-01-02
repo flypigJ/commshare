@@ -1,7 +1,7 @@
 #requires -Version 7.4
 param([Parameter(Mandatory)][string]$Exe, [switch]$SkipFirewallTest)
 
-# Use the machine-wide x64 Desktop Runtime without an existing app install, pairing or HMS SDK.
+# Use the machine-wide x64 Desktop Runtime without an existing app install or pairing.
 $ErrorActionPreference = 'Stop'
 $source = Get-Item -LiteralPath $Exe
 $sandbox = [IO.Directory]::CreateTempSubdirectory('cs-test-')
@@ -17,7 +17,6 @@ function Invoke-PackageProcess([string]$Path, [string[]]$Arguments, [int]$Expect
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
     $start.Environment['TEMP'] = $start.Environment['TMP'] = $cache.FullName
-    $start.Environment['HUAWEI_ACCOUNT_SDK_DIR'] = Join-Path $sandbox.FullName 'missing-hms-sdk'
     [void]$start.Environment.Remove('DOTNET_ROOT')
     [void]$start.Environment.Remove('DOTNET_ROOT_X64')
     $start.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
@@ -63,7 +62,7 @@ try {
         $_.Name -match '^(dotnet\.exe|(?:hostfxr|hostpolicy|coreclr|clrjit|System\..+|Microsoft\.UI\.Xaml|Microsoft\.WindowsAppRuntime.*)\.dll)$'
     }
     if ($framework) { throw "Bundled framework components: $($framework.Name -join ', ')" }
-    foreach ($entry in 'CommShare','WindowsSharingRuntime','HwCommShare.Independent','HmsDiscovery') {
+    foreach ($entry in 'CommShare','WindowsSharingRuntime','HwCommShare.Independent') {
         $config = (Get-Content -LiteralPath (Join-Path $app "$entry.runtimeconfig.json") -Raw | ConvertFrom-Json).runtimeOptions
         $references = @($config.framework) + @($config.frameworks)
         if ($config.includedFrameworks -or !($references | Where-Object { $_.name -eq 'Microsoft.NETCore.App' -and $_.version -like '10.0.*' }) -or
@@ -73,7 +72,7 @@ try {
     }
     Write-Output "Verified framework-dependent payload using $dotnet."
     $vendor = Get-ChildItem -LiteralPath $app -Recurse -File | Where-Object {
-        $_.Name -match '^(hmscore_.*|HWAccountSdk|(?:lib)?huks.*|HwDistributed.*|(?:lib)?softbus.*)\.(dll|exe)$'
+        $_.Name -match '^((?:Share)?HmsDiscovery|hmscore_.*|HWAccountSdk|(?:lib)?huks.*|HwDistributed.*|(?:lib)?softbus.*)\.(dll|exe)$'
     }
     if ($vendor) { throw "Unexpected Huawei runtime files in the standalone package: $($vendor.Name -join ', ')" }
     $desktop = Join-Path $PSScriptRoot '../src/Desktop'
@@ -133,7 +132,7 @@ try {
     $corrupt = [IO.File]::ReadAllBytes($script)
     $corrupt[6] = $corrupt[6] -bxor 1
     [IO.File]::WriteAllBytes($script, $corrupt)
-    [IO.File]::Delete((Join-Path $app 'HmsDiscovery.dll'))
+    [IO.File]::Delete((Join-Path $app 'CommShare.RawIp.dll'))
     Invoke-PackageProcess $copy '--check-package'
     if ((Get-FileHash -LiteralPath $script).Hash -ne $expected) { throw 'Failed to repair a modified script.' }
     $extra = Join-Path $app 'unlisted.dll'
@@ -142,10 +141,9 @@ try {
     [IO.File]::Delete($extra)
     Write-Output 'Missing and changed files restored. Unexpected DLL rejected.'
 
-    Invoke-PackageProcess $dotnet @((Join-Path $app 'HmsDiscovery.dll'), '--self-test')
     Invoke-PackageProcess (Join-Path $app 'HwCommShare.Independent.exe') 'self-test'
     Invoke-PackageProcess (Join-Path $app 'WindowsSharingRuntime.exe') '--peer-go-self-test'
-    Write-Output 'Local account, pairing and Wi-Fi Direct self-tests passed.'
+    Write-Output 'Pairing and Wi-Fi Direct self-tests passed.'
     if ($SkipFirewallTest) {
         Write-Warning 'Skipped engine --self-test, which reads Windows Firewall rules.'
     } else {

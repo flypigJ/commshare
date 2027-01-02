@@ -1,7 +1,6 @@
 using System.Drawing.Imaging;
 using System.Text.Json;
 using CleanShare.LiveProbe;
-using HmsDiscovery;
 
 namespace CleanShare.Desktop;
 
@@ -11,9 +10,9 @@ internal static class DesktopSelfTest
     {
         try
         {
-            foreach (string file in new[] { "HuaweiShare.exe", "HmsDiscovery.exe",
+            foreach (string file in new[] { "HuaweiShare.exe",
                 "CleanShare.LiveProbe.exe", "CleanShare.dll", "shell-menu/CleanShareMenu.dll",
-                "HuaweiShare.runtimeconfig.json", "HmsDiscovery.runtimeconfig.json", "CleanShare.LiveProbe.runtimeconfig.json" })
+                "HuaweiShare.runtimeconfig.json", "CleanShare.LiveProbe.runtimeconfig.json" })
                 if (!File.Exists(Path.Combine(AppContext.BaseDirectory, file))) throw new FileNotFoundException(file);
             if (File.Exists(Path.Combine(AppContext.BaseDirectory, "coreclr.dll")) ||
                 File.Exists(Path.Combine(AppContext.BaseDirectory, "Microsoft.UI.Xaml.dll")))
@@ -39,7 +38,7 @@ internal static class DesktopSelfTest
             else Console.WriteLine("[SKIP] Explorer integration requires HKCU test key access.");
             // Run WinForms off-screen UI renders on the [STAThread] main thread before any async await switches to ThreadPool.
             CheckOffscreenHarmonyUiRenders(renderOutputDir);
-            await CheckNearbyAccountAsync();
+            CheckReceiverSession();
             CheckLocalHistory(tempDir);
             await CheckSingleInstancePipeAsync();
             await CheckCrossProcessEnginePipeAsync(tempDir);
@@ -65,13 +64,12 @@ internal static class DesktopSelfTest
             DisplayName = "MyHuaweiPC-测试超长名字裁剪",
             ReceiveDirectory = Path.Combine(tempDir, "inbox"),
             ReceivingEnabled = true,
-            AutoAcceptTrustedSameAccount = true,
             PreserveSubdirectories = true
         };
         s.Save(path);
         var loaded = ShareSettings.Load(path);
         if (System.Text.Encoding.UTF8.GetByteCount(loaded.DisplayName) > 15 ||
-            !loaded.AutoAcceptTrustedSameAccount ||
+            !loaded.ReceivingEnabled || !loaded.PreserveSubdirectories ||
             loaded.ReceiveDirectory != s.ReceiveDirectory)
             throw new InvalidDataException("ShareSettings 往返校验失败。");
         Console.WriteLine($"[PASS] ShareSettings 读写与 UTF-8 广播名裁剪 ({loaded.DisplayName})");
@@ -96,27 +94,36 @@ internal static class DesktopSelfTest
     private static async Task CheckCrossProcessEnginePipeAsync(string tempDir)
     {
         string exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "HuaweiShare.exe");
-        var settings = new ShareSettings { DisplayName = "Loop-PC", ReceiveDirectory = tempDir, AutoAcceptTrustedSameAccount = true };
+        var settings = new ShareSettings { DisplayName = "Loop-PC", ReceiveDirectory = tempDir };
         var stateReady = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var offered = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var progressList = new List<int>();
         var completed = new TaskCompletionSource<CompletedBatchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         await using var client = new ReceiverEngineClient(settings, new ReceiverCallbacks
         {
             OnStateChanged = (st, msg) => { if (st == "ready") stateReady.TrySetResult(msg); },
-            OnIncomingApprovalAsync = (req, _) => Task.FromResult(!req.IsTrustedSameAccount && req.SessionId == "LOOP-01"),
+            OnIncomingApprovalAsync = (req, ct) =>
+            {
+                offered.TrySetResult(req.SessionId);
+                return decision.Task.WaitAsync(ct);
+            },
             OnProgress = p => { lock (progressList) progressList.Add(p.Percent); },
             OnCompleted = c => completed.TrySetResult(c),
         });
 
         await client.StartElevatedWorkerAsync(exe, loopbackNoRunAs: true);
         string readyMsg = await stateReady.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        if (await offered.Task.WaitAsync(TimeSpan.FromSeconds(10)) != "LOOP-01" || completed.Task.IsCompleted)
+            throw new InvalidDataException("收件必须等待用户确认。");
+        decision.SetResult(true);
         var result = await completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await client.StopAsync();
 
-        if (!readyMsg.Contains("Loop-PC") || result.AutoAccepted || !progressList.Contains(50) || !progressList.Contains(100))
+        if (!readyMsg.Contains("Loop-PC") || result.SessionId != "LOOP-01" || !progressList.Contains(50) || !progressList.Contains(100))
             throw new InvalidDataException("跨进程引擎管道回环事件不完整。");
-        Console.WriteLine("[PASS] ReceiverEngineClient 跨进程审批、未核验身份降级、接收进度和退出回收");
+        Console.WriteLine("[PASS] ReceiverEngineClient 跨进程手动审批、接收进度和退出回收");
     }
 
     private static void CheckIsolatedExplorerMenuRoundTrip()
@@ -142,64 +149,36 @@ internal static class DesktopSelfTest
         }
     }
 
-    private static async Task CheckNearbyAccountAsync()
+    private static void CheckReceiverSession()
     {
         static void Require(bool success, string what)
         {
             if (!success) throw new InvalidDataException(what);
         }
 
-        var verified = new AccountTrustSnapshot(AccountTrustLevel.VerifiedAndLinked, "test", true, "已关联");
-        var unavailable = new AccountTrustSnapshot(AccountTrustLevel.Unavailable, "", true, "服务未就绪");
-        var result = unavailable;
-        var hold = new TaskCompletionSource<AccountTrustSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        int calls = 0;
-        bool delay = false;
-        using var monitor = new NearbyAccountMonitor(() => null, (_, _) =>
-        {
-            calls++;
-            if (!delay) return Task.FromResult(result);
-            waiting.TrySetResult();
-            return hold.Task;
-        });
-        await monitor.RefreshAsync();
-        Require(!monitor.CanAccept(true, true), "logged-out user must confirm manually");
-        result = verified;
-        await monitor.RefreshAsync();
-        Require(monitor.CanAccept(true, true) && !monitor.CanAccept(true, false) && !monitor.CanAccept(false, true),
-            "both offer verification and user consent required");
-        delay = true;
-        var pending = monitor.RefreshAsync();
-        await waiting.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        Require(ReferenceEquals(pending, monitor.RefreshAsync()) && calls == 3, "duplicate proximity events");
+        var monitor = new ReceiverSession();
+        int beforeLock = monitor.Generation;
         monitor.SetSession(isLocked: true);
-        hold.SetResult(verified);
-        await pending;
-        Require(!monitor.CanAccept(true, true), "late login after session lock");
+        Require(!monitor.CanReceive(monitor.Generation, true, false), "locked");
         monitor.SetSession(isSuspended: true);
         monitor.SetSession(isLocked: false);
-        await monitor.RefreshAsync();
-        Require(!monitor.Ready && calls == 3, "unlock during sleep");
-        delay = false;
+        Require(!monitor.CanReceive(monitor.Generation, true, false), "suspended");
         monitor.SetSession(isSuspended: false);
-        await monitor.RefreshAsync();
-        Require(monitor.CanAccept(true, true), "successful verification after resume");
-        monitor.Reset();
-        Require(!monitor.CanAccept(true, true), "forget link");
+        Require(!monitor.CanReceive(beforeLock, true, false) && monitor.CanReceive(monitor.Generation, true, false),
+            "only new offers after resume");
         int oldGeneration = monitor.Generation;
         monitor.ReceiverChanging();
         Require(!monitor.CanReceive(oldGeneration, true, false) && !monitor.CanReceive(monitor.Generation, true, true) &&
             !monitor.CanReceive(monitor.Generation, false, false), "stale, paused or disabled receiver");
-        var paired = new DiscoveredDeviceView("phone", "手机", true, true, 3, true, true);
-        var other = new DiscoveredDeviceView("other", "手机", true, true, 8);
-        Require(ShareSendForm.SelectOnDiscovery(null, [other, paired]) == paired.Id &&
-            ShareSendForm.SelectOnDiscovery(other.Id, [other, paired]) == other.Id &&
-            ShareSendForm.SelectOnDiscovery(other.Id, [paired]) == null &&
-            ShareSendForm.SelectOnDiscovery(null, [other]) == null &&
-            ShareSendForm.SelectOnDiscovery(null, [paired, paired with { Id = "copy" }]) == null,
+        var phone = new DiscoveredDeviceView("phone", "手机", true);
+        var other = new DiscoveredDeviceView("other", "手机", true);
+        Require(ShareSendForm.KeepSelection(null, [phone]) == null &&
+            ShareSendForm.KeepSelection(other.Id, [other, phone]) == other.Id &&
+            ShareSendForm.KeepSelection(other.Id, [phone]) == null &&
+            ShareSendForm.KeepSelection(phone.Id, [phone, phone]) == null &&
+            ShareSendForm.KeepSelection(phone.Id, [phone with { CanConnect = false }]) == null,
             "never substitute a recipient or select a mere candidate");
-        Console.WriteLine("[PASS] 同账号启动、靠近合并、锁屏失效、唤醒重查、来件单独核验、目标选择");
+        Console.WriteLine("[PASS] 锁屏和休眠使原邀请失效，手动选择接收方");
     }
 
     private static void CheckLocalHistory(string tempDir)
@@ -238,7 +217,7 @@ internal static class DesktopSelfTest
         }
 
         using var menu = new TrayMenu();
-        var settings = new ShareSettings { DisplayName = "HuaweiShare-PC", ReceiveDirectory = @"D:\Downloads\HuaweiShareLocal", AutoAcceptTrustedSameAccount = true };
+        var settings = new ShareSettings { DisplayName = "HuaweiShare-PC", ReceiveDirectory = @"D:\Downloads\HuaweiShareLocal" };
         var samples = Directory.CreateTempSubdirectory("share-sample-");
         string[] files = [Path.Combine(samples.FullName, "项目计划.pdf"), Path.Combine(samples.FullName, "产品设计稿.png")];
         try
@@ -247,14 +226,13 @@ internal static class DesktopSelfTest
             File.WriteAllBytes(files[1], new byte[1456378]);
             var sampleDevices = new List<DiscoveredDeviceView>
             {
-                new("1122334455667788", "Pura 80 Pro", IsSameAccount: true, CanConnect: true, Reports: 28, CanAssociate: true, IsLinked: true),
-                new("AABBCCDDEEFF0011", "MatePad Pro", IsSameAccount: false, CanConnect: true, Reports: 14),
+                new("1122334455667788", "Pura 80 Pro", CanConnect: true),
+                new("AABBCCDDEEFF0011", "MatePad Pro", CanConnect: true),
             };
-            var trust = new AccountTrustSnapshot(AccountTrustLevel.VerifiedAndLinked, "6.9.0.300", true, "同账号已关联 · HMS SDK 6.9.0.300");
 
             using (var sendLight = new ShareSendForm(settings, () => Task.CompletedTask, () => Task.CompletedTask, _ => { }, () => true, PopupTheme.Light, preview: true))
             {
-                sendLight.PopulateSampleForRenderTest(files, sampleDevices, trust);
+                sendLight.PopulateSampleForRenderTest(files, sampleDevices);
                 RenderForm(sendLight, "send-window-light.png");
                 sendLight.UpdateReceiverSubtitle(NearbyShare.ShareHotspot.BusyMessage);
                 RenderForm(sendLight, "send-channel-busy.png");
@@ -262,22 +240,12 @@ internal static class DesktopSelfTest
                 RenderForm(sendLight, "send-channel-recovered.png");
                 sendLight.OpenSettings();
                 RenderForm(sendLight, "settings-light.png");
-                sendLight.OpenNearbyAccount();
-                if (!sendLight.CanAutoAccept) throw new Exception("Expected a verified local link.");
-                RenderForm(sendLight, "nearby-linked.png");
-                sendLight.UpdateAccountState(new(AccountTrustLevel.Unavailable, "", true,
-                    "HMS 核验失败（9），收件需确认。"));
-                if (sendLight.CanAutoAccept) throw new Exception("Unverified state retained auto-accept.");
-                // RenderForm hides the window. Reopen the page just as the user would.
-                sendLight.OpenNearbyAccount();
-                RenderForm(sendLight, "nearby-unavailable.png");
-                sendLight.OpenSettings();
                 sendLight.FitTo(new Rectangle(0, 0, 800, 620), new Point(780, 610));
                 RenderForm(sendLight, "settings-short.png");
             }
             using (var sendDark = new ShareSendForm(settings, () => Task.CompletedTask, () => Task.CompletedTask, _ => { }, () => true, PopupTheme.Dark, preview: true))
             {
-                sendDark.PopulateSampleForRenderTest(files, sampleDevices, trust);
+                sendDark.PopulateSampleForRenderTest(files, sampleDevices);
                 RenderForm(sendDark, "send-window-dark.png");
             }
         }
@@ -288,12 +256,12 @@ internal static class DesktopSelfTest
             var pending = toastPending.ShowPendingApprovalAsync(new IncomingApprovalRequest(
                 "0001", "Pura 80 Pro", IncomingOfferKind.Files,
                 [new OfferedFile("IMG_20261215.jpg", 4_850_000), new OfferedFile("设计说明.pdf", 1_240_000)],
-                6_090_000, null, true, "同账号已配对手机容器核验通过"), () => { });
-            RenderForm(toastPending, $"toast-pending-trusted-{suffix}.png");
+                6_090_000, null), () => { });
+            RenderForm(toastPending, $"toast-pending-{suffix}.png");
             if (pending.IsCompleted) throw new Exception("Expected manual confirmation");
             toastPending.DismissPending();
             if (!pending.IsCompletedSuccessfully || pending.Result) throw new Exception("Dismissal must decline");
-            toastPending.ShowTransferringState(autoAccepted: false);
+            toastPending.ShowTransferringState();
             toastPending.UpdateProgress(new TransferProgress("0001", true, 3_897_600, 6_090_000, 42_500_000, 64, "IMG_20261215.jpg"));
             RenderForm(toastPending, $"toast-progress-{suffix}.png");
         }
@@ -303,7 +271,7 @@ internal static class DesktopSelfTest
                 "0002", true, IncomingOfferKind.Text, "Pura 80 Pro",
                 @"D:\Downloads\HuaweiShareLocal\Example",
                 [new ReceivedFileRecord(1, "Text-20261215.txt", 48, "AA")],
-                "https://developer.huawei.com/consumer/cn/design/", AutoAccepted: true));
+                "https://developer.huawei.com/consumer/cn/design/"));
             RenderForm(toastTextDark, "toast-text-completed-dark.png");
         }
         Console.WriteLine("[PASS] 浅色、深色托盘面板和收件弹窗离屏渲染验证");
@@ -323,7 +291,6 @@ internal static class DesktopSelfTest
 
         try
         {
-            AccountTrustSnapshot trust;
             // 1. Non-admin WinRtExtended live hardware check
             var winRtReady = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var winRtError = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -345,14 +312,6 @@ internal static class DesktopSelfTest
                 if (finished != winRtReady.Task)
                     throw new TimeoutException("WinRtExtended 硬件广播启动超时。");
                 string winRtMsg = await winRtReady.Task;
-                if (IncomingTrustVerifier.HasLocalPhoneLink && client.AccountObserver == null)
-                    throw new IOException("接收服务无法启动已配对手机监听。");
-                using var monitor = new NearbyAccountMonitor(() => client.AccountObserver);
-                trust = await monitor.RefreshAsync() ?? throw new IOException("本机账号检查没有返回状态。");
-                Console.WriteLine($"[INFO] HMS TrustSnapshot: Level={trust.Level}, Summary={trust.Summary}");
-                monitor.SetSession(isLocked: true);
-                if (monitor.CanAccept(true, true)) throw new IOException("锁屏后未清除自动接收状态。");
-                Console.WriteLine($"[PASS] 已启动接收服务，配对监听={client.AccountObserver != null}，模拟锁屏已暂停自动接收");
                 int directWhileWinRt = CountDirectUp();
                 if (directWhileWinRt != directBefore) throw new IOException("待机广播期间直连网卡状态发生变化。");
                 Console.WriteLine($"[PASS] WinRtExtended 真实硬件启动就绪: {winRtMsg} (DirectBefore={directBefore}, DirectUp={directWhileWinRt})");
@@ -369,7 +328,7 @@ internal static class DesktopSelfTest
             // 2. Real UAC-elevated IntelExtended worker across split-token Named Pipe
             var intelReady = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var intelError = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var settingsIntel = new ShareSettings { DisplayName = "Live-Intel", ReceiveDirectory = tempDir, AutoAcceptTrustedSameAccount = true };
+            var settingsIntel = new ShareSettings { DisplayName = "Live-Intel", ReceiveDirectory = tempDir };
             string intelMsg;
             int directWhileIntel;
             await using (var client = new ReceiverEngineClient(settingsIntel, new ReceiverCallbacks
@@ -402,8 +361,6 @@ internal static class DesktopSelfTest
             {
                 timestamp = DateTimeOffset.UtcNow,
                 exePath = exe,
-                trust = new { level = trust.Level.ToString(), trust.SdkVersion, trust.HasPhoneLink, trust.Summary },
-                pairedObserverRequired = trust.HasPhoneLink,
                 winRtExtended = new { readyMessage = await winRtReady.Task, directAfterStop = directAfterWinRt },
                 elevatedIntelExtended = new { readyMessage = intelMsg, directWhileActive = directWhileIntel, directAfterStop = directAfterIntel }
             };

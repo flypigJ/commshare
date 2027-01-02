@@ -2,7 +2,7 @@ using System.Text.Json;
 using HwCommShare.Independent;
 
 // Compile the popup with its own temporary files and an in-process session.
-// No phone address, live credentials, elevated engine or system tray is used.
+// No phone address, live credentials, or elevated engine is used. Only --check-tray creates a temporary tray icon.
 namespace HwCommShare.Independent
 {
     internal static class ProductStorage
@@ -20,6 +20,12 @@ namespace HwCommShare.Independent
 
 namespace CommShare.Desktop
 {
+    internal static class LoginConnection
+    {
+        internal static bool Enabled { get; private set; }
+        internal static bool TrySet(bool enabled) { Enabled = enabled; return true; }
+    }
+
     internal static class NpcapSetup
     {
         internal static bool Installed { get; set; } = true;
@@ -70,7 +76,7 @@ namespace CommShare.Desktop
             Requests++;
             Ready = await Authorize();
         }
-        internal void Start(Guid id, bool requireAccountProof = false)
+        internal void Start(Guid id)
         {
             if (!Ready || !NpcapSetup.Installed) throw new Exception("Shared without approval or driver.");
             currentId = id;

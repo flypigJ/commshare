@@ -21,10 +21,7 @@ public sealed record IncomingApprovalRequest(
     IncomingOfferKind Kind,
     IReadOnlyList<OfferedFile> Files,
     long TotalBytes,
-    string? TextPreview,
-    bool IsTrustedSameAccount,
-    string TrustDetail,
-    string? PeerBleDeviceId = null);
+    string? TextPreview);
 
 public sealed record CompletedBatchResult(
     string SessionId,
@@ -33,8 +30,7 @@ public sealed record CompletedBatchResult(
     string SenderOrPeerName,
     string OutputDirectory,
     IReadOnlyList<ReceivedFileRecord> Files,
-    string? TextContent,
-    bool AutoAccepted);
+    string? TextContent);
 
 public sealed class ReceiverCallbacks
 {

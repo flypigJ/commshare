@@ -27,7 +27,7 @@ internal static class ProductShareSession
     }
 
     internal static async Task<int> RunAsync(Guid id, Func<string[], CancellationToken, Task<int>> run,
-        string? sessionDirectory = null, bool requireAccountProof = false, bool wintunPreVerified = false)
+        string? sessionDirectory = null, bool wintunPreVerified = false)
     {
         long startTick = Environment.TickCount64;
         var startedAt = DateTimeOffset.UtcNow;
@@ -92,8 +92,8 @@ internal static class ProductShareSession
                 }, TaskScheduler.Default);
 
                 action = "sharing";
-                var runArgs = new List<string>
-                {
+                exit = await run(
+                [
                     "--state", ProductStorage.Pairing, "--target-file", ProductStorage.TargetFile,
                     "--start-tick", startTick.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     "--output", report, "--progress", Path.Combine(sessionDirectory, $"{id:N}.progress.json"),
@@ -101,13 +101,7 @@ internal static class ProductShareSession
                     "--fast-link", "true", "--wintun-dll", wintun,
                     "--internet-sharing", "true", "--internet-status", status, "--internet-stop-file", stop,
                     "--seconds", "86400", "--connectivity-host", "www.microsoft.com"
-                };
-                if (requireAccountProof)
-                {
-                    runArgs.Add("--require-account-proof");
-                    runArgs.Add("true");
-                }
-                exit = await run(runArgs.ToArray(), cancellation.Token);
+                ], cancellation.Token);
                 if (radioOffDetected) action = "wifi-off";
             }
             finally { dll?.Dispose(); }

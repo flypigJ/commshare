@@ -6,7 +6,6 @@ internal sealed class TrayApplication : ApplicationContext
     private readonly ShellIndicator network = new();
     private readonly TileChannel? tile;
     private readonly AutoConnectCoordinator autoConnect;
-    private readonly AutoConnectTrust account;
     private readonly Icon appIcon = SignalArtwork.TrayIcon(SystemInformation.SmallIconSize);
     private readonly NotifyIcon tray;
     private readonly TrayMenu menu = new();
@@ -26,18 +25,13 @@ internal sealed class TrayApplication : ApplicationContext
         connectAtLogin = atLogin;
         tray = new NotifyIcon { Icon = appIcon, Text = TrayTitle(default), Visible = true };
         var wifi = new WifiRadio();
-        account = new AutoConnectTrust(shutdown.Token);
-        var discovery = new PhoneDiscovery(account);
-        popup = new SharingWindow(grant, wifi.EnsureAsync, discovery) { Icon = appIcon };
+        popup = new SharingWindow(grant, wifi.EnsureAsync) { Icon = appIcon };
         autoConnect = new AutoConnectCoordinator(
             popup.Settings.ConnectionMode,
             canUseSavedPhone: () => popup.CanUseSavedPhone,
             grantReady: () => popup.IsGrantReady,
             hasActiveSession: () => popup.IsSessionActive,
-            needsUnboundDiscovery: () => popup.NeedsUnboundDiscovery,
-            startAutoSharing: requireProof => popup.StartAutoSharing(requireProof),
-            onUnboundCandidate: candidate => popup.SetBackgroundAccountCandidate(candidate),
-            account: account,
+            startAutoSharing: popup.StartAutoSharing,
             ensureWifi: wifi.EnsureAsync,
             invokeUi: action =>
             {
@@ -47,12 +41,6 @@ internal sealed class TrayApplication : ApplicationContext
                     catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException) { }
                 }
             });
-        account.Changed += () =>
-        {
-            // Two successful queries can refer to different local users.
-            discovery.InvalidateAccount(cancelScan: !AutoConnectTrust.Verified(account.Snapshot));
-            if (!menu.IsDisposed) menu.SetAccount(autoConnect.Mode, account.Snapshot);
-        };
         popup.SessionReady += autoConnect.NotifyConnected;
         popup.NetworkChanged += notice => NetworkNotifications.Show(notice, tray, RequestPopup,
             HwCommShare.Independent.ProductStorage.Root);
@@ -63,11 +51,11 @@ internal sealed class TrayApplication : ApplicationContext
         popup.LidChanged += autoConnect.NotifyLidChanged;
         popup.CheckNetworkBeforeRetry = autoConnect.Mode == AutoConnectMode.Offline;
         menu.OpenPanel.Click += async (_, _) => await ShowPopupAsync(menuOrigin);
-        menu.Offline.Click += async (_, _) => await ToggleModeAsync(AutoConnectMode.Offline);
-        menu.Account.Click += async (_, _) => await ToggleModeAsync(AutoConnectMode.SameAccount);
+        menu.Offline.Click += async (_, _) => await ToggleOfflineAsync();
         menu.Login.Click += (_, _) =>
         {
-            if (!LoginConnection.TrySet(!menu.Login.Checked))
+            bool enable = !menu.Login.Checked;
+            if ((enable && !popup.Settings.TryEnableLoginConnection()) || !LoginConnection.TrySet(enable))
                 tray.ShowBalloonTip(3000, "通信共享", "无法更改登录启动设置", ToolTipIcon.Warning);
         };
         menu.RememberRoute.Click += (_, _) =>
@@ -84,12 +72,13 @@ internal sealed class TrayApplication : ApplicationContext
             null, Timeout.Infinite, executeOnlyOnce: false);
         menu.Opening += (_, _) =>
         {
+            // A pending icon lookup must never activate the panel over a newer right-click.
+            ++popupRequest;
             menuOrigin = Cursor.Position;
             menu.SetState(autoConnect.Mode, popup.CanUseSavedPhone, LoginConnection.Enabled,
-                popup.Settings.RememberedRoute != null, AutoConnectTrust.Verified(account.Snapshot) ? null : account.Snapshot);
-            _ = account.CheckAsync(shutdown.Token, refresh: true);
+                popup.Settings.RememberedRoute != null, popup.Settings.ConnectAtLogin);
             menu.SetUsage(popup.Usage, popup.IsSessionActive);
-            ApplyTheme();
+            menu.ApplyTheme(PopupTheme.Current);
         };
         tray.MouseClick += async (_, args) =>
         {
@@ -136,10 +125,9 @@ internal sealed class TrayApplication : ApplicationContext
         await popup.ApplyTileCommandAsync(command);
     }
 
-    private async Task ToggleModeAsync(AutoConnectMode mode)
+    private async Task ToggleOfflineAsync()
     {
-        if (autoConnect.Mode == mode) mode = AutoConnectMode.Off;
-        if (mode == AutoConnectMode.SameAccount && !AutoConnectTrust.Verified(account.Snapshot)) return;
+        var mode = autoConnect.Mode == AutoConnectMode.Offline ? AutoConnectMode.Off : AutoConnectMode.Offline;
         if (!popup.Settings.TrySetMode(mode))
         {
             tray.ShowBalloonTip(3000, "通信共享", "无法保存自动连接设置", ToolTipIcon.Warning);
@@ -158,10 +146,9 @@ internal sealed class TrayApplication : ApplicationContext
     {
         Application.Idle -= PrepareOnLaunch;
         _ = CheckOnLaunchAsync(shutdown.Token);
-        if (!connectAtLogin) await ShowPopupAsync();
+        if (!connectAtLogin && popupRequest == 0) await ShowPopupAsync();
         if (popup.IsDisposed) return;
-        // Same-account and offline starts must go through their respective checks.
-        if (connectAtLogin && popup.IsGrantReady && popup.CanUseSavedPhone && autoConnect.Mode == AutoConnectMode.Off)
+        if (connectAtLogin && popup.IsGrantReady && popup.CanUseSavedPhone && popup.Settings.ConnectAtLogin)
             await popup.ConnectSavedPhoneAsync(atLogin: true);
         autoConnect.Start();
     }
@@ -216,7 +203,7 @@ internal sealed class TrayApplication : ApplicationContext
 
     private void RequestPopup()
     {
-        try { popup.BeginInvoke(async () => { if (!popup.IsDisposed && !popup.OwnsDialog) await ShowPopupAsync(); }); }
+        try { popup.BeginInvoke(async () => { if (!popup.IsDisposed && !popup.OwnsDialog && !menu.Visible) await ShowPopupAsync(); }); }
         catch (InvalidOperationException) { } // The tray was closed during activation.
     }
 

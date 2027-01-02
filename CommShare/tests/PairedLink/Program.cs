@@ -43,7 +43,7 @@ using (var cancel = new CancellationTokenSource())
     catch (OperationCanceledException) { }
 }
 
-// Verify authVersion=3 peer NodeInfo account validation and SameAccountTrustStore cryptographic binding.
+// Check the consistency of the peer identity exchange and its encrypted NodeInfo.
 string peerId = new('d', 64);
 string udidShort = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(peerId)).AsSpan(0, 8)).ToLowerInvariant();
 long synthAccount = 898012345678L;
@@ -62,11 +62,6 @@ try
     throw new Exception("A local requirement for verified device attestation must fail closed.");
 }
 catch (NotSupportedException) { }
-byte[] peerProof = SameAccountTrustStore.ComputeTagFromAccountHashHex(synthAccountHash, localId, peerId, "02:11:22:33:44:55");
-byte[] localProof = HMACSHA256.HashData(SHA256.HashData(Encoding.ASCII.GetBytes(synthAccount.ToString())),
-    SameAccountTrustStore.BuildContext(localId, peerId, "02:11:22:33:44:55"));
-if (!SameAccountTrustStore.Matches(peerProof, localProof))
-    throw new Exception("Peer NodeInfo account proof did not match HMS account proof derivation.");
 
 // Exercise the real TCP responder with synthetic local identities and no radio.
 await Exchange("old", "current");

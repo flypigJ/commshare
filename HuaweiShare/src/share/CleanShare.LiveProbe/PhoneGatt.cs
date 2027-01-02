@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading.Channels;
 using NearbyShare;
-using HmsDiscovery;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Windows.Devices.Bluetooth.Rfcomm;
@@ -26,7 +25,6 @@ internal static class PhoneGatt
     {
         PhoneCandidate Phone { get; }
         string TransportName { get; }
-        ulong? PairedClassicAddress { get; }
         Task PrepareAsync(bool printCharacteristics, CancellationToken token);
         Task WriteAsync(byte[] wire, CancellationToken token);
         Task<Frame> ReadFrameAsync(CancellationToken token);
@@ -45,8 +43,6 @@ internal static class PhoneGatt
 
         public PhoneCandidate Phone { get; }
         public string TransportName => "RFCOMM/FE35";
-        public ulong? PairedClassicAddress => classicDevice.DeviceInformation.Pairing.IsPaired
-            ? classicDevice.BluetoothAddress : throw new IOException("需要先配对所选手机。");
 
         public RfcommShareControlTransport(
             BluetoothDevice classicDevice,
@@ -164,8 +160,6 @@ internal static class PhoneGatt
 
         public PhoneCandidate Phone { get; }
         public string TransportName => "BLE-GATT/FE35";
-        public ulong? PairedClassicAddress => device.DeviceInformation.Pairing.IsPaired
-            ? null : throw new IOException("请先在 Windows 蓝牙设置中配对这台手机。");
 
         public BleGattShareControlTransport(
             BluetoothLEDevice device,
@@ -345,7 +339,7 @@ internal static class PhoneGatt
         }
         using var link = new SenderLink();
         onStatus?.Invoke($"正在连接 {phone.Name ?? phone.Id}…");
-        await using var transport = await ConnectControlTransportAsync(id, phone, null, onStatus, verbose: false, token);
+        await using var transport = await ConnectControlTransportAsync(id, phone, onStatus, verbose: false, token);
         using var identity = RSA.Create(2048);
         var mac = Convert.FromHexString(adapter.BluetoothAddress.ToString("X12"));
         return await ExchangeAsync(transport, identity, mac, link, batch, deadline, false, false,
@@ -363,7 +357,7 @@ internal static class PhoneGatt
         using var invitation = new ShareInvitation(adapter.BluetoothAddress);
         invitation.Start();
         var sw = Stopwatch.StartNew();
-        await using var transport = await ConnectControlTransportAsync(target.Id, target, null, null, verbose: true, token);
+        await using var transport = await ConnectControlTransportAsync(target.Id, target, null, verbose: true, token);
         using var identity = RSA.Create(2048);
         var mac = Convert.FromHexString(adapter.BluetoothAddress.ToString("X12"));
         await ExchangeAsync(transport, identity, mac, link: null, batch: null, deadline,
@@ -581,7 +575,6 @@ internal static class PhoneGatt
     private static async Task<IShareControlTransport> ConnectControlTransportAsync(
         string id,
         PhoneCandidate initialPhone,
-        AccountScan? account,
         Action<string>? onStatus,
         bool verbose,
         CancellationToken token)
@@ -601,7 +594,7 @@ internal static class PhoneGatt
                 await Task.Delay(700, token);
                 try
                 {
-                    var refreshed = await PhoneDiscovery.ScanAsync(token, account: account, seconds: 3);
+                    var refreshed = await PhoneDiscovery.ScanAsync(token, seconds: 3);
                     var match = SelectTargetCandidate(refreshed, id);
                     if (match != null)
                     {
@@ -684,10 +677,9 @@ internal static class PhoneGatt
         finally { Console.CancelKeyPress -= Cancel; }
     }
 
-    public static async Task<int> RunAsync(string id, string[]? paths = null, bool negotiateOnly = false, bool notify = false,
-        bool remember = false, CancellationToken cancellation = default)
+    public static async Task<int> RunAsync(string id, string[]? paths = null, bool negotiateOnly = false, bool notify = false)
     {
-        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        using var cancelled = new CancellationTokenSource();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancelled.Token);
         var token = deadline.Token;
         void Cancel(object? sender, ConsoleCancelEventArgs e) { e.Cancel = true; cancelled.Cancel(); }
@@ -701,30 +693,22 @@ internal static class PhoneGatt
             if (!created) throw new IOException("本机已有独立收发会话，请等待它结束。");
             deadline.CancelAfter(TimeSpan.FromSeconds(80));
             var adapter = await BluetoothAdapter.GetDefaultAsync() ?? throw new IOException("找不到蓝牙适配器。");
-            using var account = remember ? await AccountScan.StartAsync(token) : null;
             using var invitation = new ShareInvitation(adapter.BluetoothAddress);
             invitation.Start();
-            var candidates = await PhoneDiscovery.ScanAsync(token, account: account);
+            var candidates = await PhoneDiscovery.ScanAsync(token);
             var phone = SelectTargetCandidate(candidates, id)
                 ?? throw new IOException("找不到唯一且带公钥摘要的目标，请重新 discover。");
-            if (account != null && !(await account.FinishAsync(token)).CanAssociate(phone.Address, phone.AddressType))
-                throw new IOException("所选分享设备未匹配当前 HMS 账号。");
             Console.WriteLine($"已匹配 {phone.Id} type={phone.AddressType} connectable={phone.Connectable} reports={phone.Reports}");
             using var link = batch == null ? null : new SenderLink();
             if (link != null)
             {
                 Console.WriteLine($"准备向 {phone.Name ?? phone.Id} 发送 {batch!.Count} 个文件，共 {batch.TotalBytes:N0} 字节。");
             }
-            await using var transport = await ConnectControlTransportAsync(id, phone, account, null, verbose: true, token);
+            await using var transport = await ConnectControlTransportAsync(id, phone, null, verbose: true, token);
             using var identity = RSA.Create(2048);
             var mac = Convert.FromHexString(adapter.BluetoothAddress.ToString("X12"));
             bool sent = await ExchangeAsync(transport, identity, mac, link, batch, deadline, negotiateOnly, notify,
                 invitation.Dispose);
-            if (account != null && sent)
-            {
-                await account.RememberAsync(transport.Phone.Address, transport.Phone.AddressType, transport.PairedClassicAddress, token);
-                Console.WriteLine("已在本机记录与唯一已配对手机的关联。");
-            }
             Console.WriteLine(negotiateOnly ? "已收到对端的 Wi-Fi Direct 建链消息，未发送网络配置或文件。" :
                 batch == null ? $"已完成 {transport.TransportName} 握手和公钥摘要核对。未发送文件。" :
                 sent ? "已收到接收端的 DFile 完成确认。" : "对端拒收或取消传输。");

@@ -56,7 +56,7 @@
 
 准备一台支持蓝牙和 Wi-Fi 直连的 x64 电脑，运行 Windows 10（2004 及以上）或 Windows 11。打开电脑和手机的蓝牙与 WLAN。通信共享还需要支持该功能的鸿蒙 5 或更高版本手机。
 
-**手动收发文件和六位码配对都无需安装华为电脑管家或 HMS Core。**
+**两个应用均无需安装华为电脑管家或 HMS Core。收到文件时请在电脑上确认。**
 
 ## 安装与升级
 
@@ -98,7 +98,7 @@
 
 > 仅支持附近分享，不含远程分享、云端中转或设备注册。若显示 **等待 Wi-Fi 直连空闲**，先暂停通信共享、投屏或移动热点，再重试。
 
-[查看收件卡片、自动接收和华为分享构建说明](HuaweiShare/README.md)
+[查看收件确认和华为分享构建说明](HuaweiShare/README.md)
 
 ## 通信共享
 
@@ -145,7 +145,7 @@ dotnet run --project HuaweiShare/src/share/CleanShare.Tests/CleanShare.Tests.csp
 dotnet run --project HuaweiShare/src/share/CleanShare.LiveProbe/CleanShare.LiveProbe.csproj -c Release --no-build -- --self-test
 dotnet run --project CommShare/tests/Connection/ConnectionChecks.csproj -c Release --no-build
 dotnet run --project CommShare/tests/PairedLink/PairedLink.csproj -c Release --no-build
-dotnet run --project CommShare/tests/Popup/PopupChecks.csproj -c Release --no-build -- --check-local-trust
+dotnet run --project CommShare/tests/Popup/PopupChecks.csproj -c Release --no-build -- --check-startup
 ```
 
 </details>

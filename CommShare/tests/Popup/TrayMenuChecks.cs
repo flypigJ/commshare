@@ -1,5 +1,4 @@
 using CommShare.Desktop;
-using HmsDiscovery;
 using System.Runtime.InteropServices;
 
 namespace CommShare;
@@ -9,12 +8,58 @@ internal static partial class PopupChecks
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
 
+    private static void CheckTrayActivation()
+    {
+        using var ui = new WindowsFormsSynchronizationContext();
+        using var activate = new AutoResetEvent(false);
+        using var grant = new SharingGrant();
+        grant.PrepareAsync().GetAwaiter().GetResult();
+        using var app = new TrayApplication(atLogin: true, activate, grant);
+        try
+        {
+            // Drive the real NotifyIcon callbacks without sending mouse input to the user's desktop.
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Instance;
+            var tray = (NotifyIcon)typeof(TrayApplication).GetField("tray", flags)!.GetValue(app)!;
+            var menu = (TrayMenu)tray.ContextMenuStrip!;
+            var panel = (SharingWindow)typeof(TrayApplication).GetField("popup", flags)!.GetValue(app)!;
+            int shows = 0;
+            panel.VisibleChanged += (_, _) => { if (panel.Visible) shows++; };
+            void Click(MouseButtons button)
+            {
+                // DoEvents without Application.Run can clear the UI context on return.
+                SynchronizationContext.SetSynchronizationContext(ui);
+                if (button == MouseButtons.Right)
+                    typeof(NotifyIcon).GetMethod("ShowContextMenu", flags)!.Invoke(tray, null);
+                typeof(NotifyIcon).GetMethod("OnMouseClick", flags)!.Invoke(tray,
+                    [new MouseEventArgs(button, 1, 0, 0, 0)]);
+            }
+
+            Click(MouseButtons.Right);
+            Pump(500);
+            if (!menu.Visible || shows != 0) throw new Exception("Right-click opened the panel or dismissed the menu.");
+            menu.Close();
+
+            // The left click is still locating the icon when the menu opens.
+            Click(MouseButtons.Left);
+            Click(MouseButtons.Right);
+            Pump(750);
+            if (!menu.Visible || shows != 0 || grant.Requests != 1 || panel.IsSessionActive)
+                throw new Exception($"Panel race: menu={menu.Visible}, shows={shows}, grants={grant.Requests}, session={panel.IsSessionActive}.");
+            SynchronizationContext.SetSynchronizationContext(ui);
+            menu.OpenPanel.PerformClick();
+            Pump(500);
+            if (shows != 1 || menu.Visible) throw new Exception($"Explicit Open: menu={menu.Visible}, shows={shows}.");
+            Console.WriteLine("Passed: right-click stays open, supersedes a pending left click and allows explicit Open.");
+        }
+        finally { app.ExitThread(); }
+    }
+
     private static void CheckTrayMenu(string directory)
     {
         Directory.CreateDirectory(directory);
         using var menu = new TrayMenu();
         _ = menu.Handle;
-        CheckAccountTrust();
         int D(int n) => menu.LogicalToDeviceUnits(n);
         var screen = Screen.PrimaryScreen!.WorkingArea;
         var point = new Point(screen.Left + screen.Width / 4 - D(96), screen.Top + screen.Height / 2 - D(115));
@@ -34,7 +79,7 @@ internal static partial class PopupChecks
             ShowMenu();
             var items = menu.Items.OfType<ToolStripMenuItem>().ToArray();
             Console.WriteLine($"{name}: dpi={menu.DeviceDpi} size={menu.Size}");
-            if (menu.DropShadowEnabled || items.Length != 7 || !menu.Visible || menu.Width < D(178) || menu.Width > D(210) ||
+            if (menu.DropShadowEnabled || items.Length != 6 || !menu.Visible || menu.Width < D(178) || menu.Width > D(210) ||
                 menu.Height > D(250) || (first != null && first != menu.Size))
                 throw new Exception("Tray menu dimensions changed or overflowed.");
             first = menu.Size;
@@ -48,33 +93,7 @@ internal static partial class PopupChecks
                 CaptureWindow(menu, Path.Combine(directory, name + ".png"));
         }
 
-        var verified = new AccountTrustSnapshot(AccountTrustLevel.VerifiedUnlinked, "test", false, "本机已核验");
-        menu.SetState(AutoConnectMode.SameAccount, paired: true, atLogin: true, rememberRoute: false, null);
-        if (menu.Account.Enabled || menu.Account.Checked) throw new Exception("Pending HMS check enabled sharing.");
-        foreach (var failure in new HmsAccountException[] { new HmsLoginStatusException(9),
-            new HmsLoginStatusException(1), new("unavailable"), new("timeout") { TimedOut = true } })
-        {
-            var snapshot = AccountTrustSnapshot.Unavailable(failure);
-            menu.SetAccount(AutoConnectMode.Off, snapshot);
-            if (menu.Account.Enabled || menu.Account.Checked || !menu.Offline.Enabled || menu.Offline.Checked ||
-                menu.Account.AccessibleDescription != snapshot.Summary ||
-                TextRenderer.MeasureText(menu.AccountDetail, menu.Font, Size.Empty, TextFormatFlags.NoPadding).Width >
-                    menu.Account.Width - D(64))
-                throw new Exception($"Invalid or clipped account state: {menu.AccountDetail}, width={menu.Account.Width}");
-            if (snapshot.TimedOut)
-            {
-                menu.SetAccount(AutoConnectMode.SameAccount, snapshot);
-                if (!menu.Account.Enabled || menu.Account.Checked || !menu.AccountCancelOnly ||
-                    menu.Account.Text != "关闭同账号自动连接")
-                    throw new Exception("A paused preference must only allow turning it off.");
-            }
-            if (snapshot.LoginStatus == 9 || snapshot.TimedOut)
-            {
-                Check(snapshot.TimedOut ? "account-timeout" : "account-rejected", snapshot.TimedOut ? PopupTheme.Dark : PopupTheme.Light);
-                menu.Close();
-            }
-        }
-        menu.SetState(AutoConnectMode.SameAccount, paired: false, atLogin: false, rememberRoute: false, verified);
+        menu.SetState(AutoConnectMode.Off, paired: false, atLogin: false, rememberRoute: false, connectAtLogin: false);
         Check("unpaired-dark", PopupTheme.Dark);
         if (!menu.RememberRoute.Enabled || menu.RememberRoute.Checked || menu.RememberRoute.Text != "记住上次网络选择" ||
             menu.GetNextItem(menu.RememberRoute, ArrowDirection.Down) != menu.CheckUpdates)
@@ -82,42 +101,42 @@ internal static partial class PopupChecks
         if (!menu.CheckUpdates.Enabled || menu.CheckUpdates.Text != "检查更新" ||
             menu.GetNextItem(menu.CheckUpdates, ArrowDirection.Down) != menu.Quit)
             throw new Exception("Checking for updates should be available before pairing, above Quit.");
-        if (!menu.Account.Checked || menu.Offline.Enabled || menu.Login.Enabled ||
-            menu.GetNextItem(menu.OpenPanel, ArrowDirection.Down) != menu.Account)
+        if (menu.Offline.Enabled || menu.Login.Enabled ||
+            menu.GetNextItem(menu.OpenPanel, ArrowDirection.Down) != menu.RememberRoute)
             throw new Exception("Unavailable options must be skipped when navigating.");
         menu.Close();
-        menu.SetState(AutoConnectMode.Offline, paired: true, atLogin: true, rememberRoute: true, verified);
+        menu.SetState(AutoConnectMode.Offline, paired: true, atLogin: true, rememberRoute: true, connectAtLogin: false);
         Check("paired-light", PopupTheme.Light);
-        if (menu.Account.Checked || !menu.Offline.Checked || !menu.Login.Checked || !menu.RememberRoute.Checked ||
+        if (!menu.Offline.Checked || !menu.Login.Checked || !menu.RememberRoute.Checked ||
             menu.GetNextItem(menu.Login, ArrowDirection.Down) != menu.RememberRoute ||
             menu.Login.Text != "登录后自动启动") throw new Exception("Offline settings are inconsistent.");
         menu.Close();
-        menu.SetState(AutoConnectMode.Off, paired: true, atLogin: false, rememberRoute: false, verified);
+        menu.SetState(AutoConnectMode.Off, paired: true, atLogin: false, rememberRoute: false, connectAtLogin: false);
         Check("paired-dark", PopupTheme.Dark);
-        menu.Account.Select();
+        menu.Offline.Select();
         Pump(80);
         if (Application.HighDpiMode == HighDpiMode.PerMonitorV2)
         {
             var path = Path.Combine(directory, "hover-dark.png");
             CaptureWindow(menu, path);
             using var pixels = new Bitmap(path);
-            int mid = menu.Account.Bounds.Top + menu.Account.Height / 2;
+            int mid = menu.Offline.Bounds.Top + menu.Offline.Height / 2;
             if (pixels.GetPixel(D(9), mid).ToArgb() != menu.BackColor.ToArgb() ||
                 pixels.GetPixel(menu.Width - D(50), mid).ToArgb() != menu.BackColor.ToArgb())
                 throw new Exception("Menu selection should change the label without painting a background.");
         }
-        if (!menu.Account.Selected || menu.Login.Text != "登录后自动连接" || menu.Login.Checked ||
-            !menu.Login.Enabled || !menu.Offline.Enabled || menu.Account.Checked || menu.Offline.Checked)
+        if (!menu.Offline.Selected || menu.Login.Text != "登录后自动连接" || menu.Login.Checked ||
+            !menu.Login.Enabled || !menu.Offline.Enabled || menu.Offline.Checked)
             throw new Exception("Unexpected disabled or checked setting.");
         int clicks = 0;
-        menu.Account.Click += (_, _) => clicks++;
-        menu.Account.PerformClick();
+        menu.Offline.Click += (_, _) => clicks++;
+        menu.Offline.PerformClick();
         if (clicks != 1) throw new Exception("The row must activate exactly once.");
         menu.Close();
-        menu.SetState(AutoConnectMode.Offline, paired: false, atLogin: true, rememberRoute: true, null);
+        menu.SetState(AutoConnectMode.Offline, paired: false, atLogin: true, rememberRoute: true, connectAtLogin: false);
         if (!menu.Offline.Enabled || !menu.Login.Enabled)
             throw new Exception("Existing settings must remain possible to turn off.");
-        menu.SetState(AutoConnectMode.Off, paired: true, atLogin: false, rememberRoute: true, verified);
+        menu.SetState(AutoConnectMode.Off, paired: true, atLogin: false, rememberRoute: true, connectAtLogin: false);
         var usage = menu.Items.OfType<ToolStripLabel>().Single();
         if (usage.Available) throw new Exception("No usage summary before the first session.");
         menu.SetUsage(new LinkUsage(13107200, 456130560), true);

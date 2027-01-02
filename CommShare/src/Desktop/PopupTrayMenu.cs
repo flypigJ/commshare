@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Drawing.Drawing2D;
-using HmsDiscovery;
 
 namespace CommShare.Desktop;
 
@@ -16,7 +15,6 @@ internal sealed class TrayMenu : ContextMenuStrip
     private readonly UsageRow usage = new() { Available = false };
     internal readonly ToolStripMenuItem OpenPanel = new Row("打开通信共享", Kind.Open);
     internal readonly ToolStripMenuItem Offline = new Row("无网时连接已配对手机", Kind.Setting);
-    internal readonly ToolStripMenuItem Account = new Row("同账号自动连接", Kind.Setting);
     internal readonly ToolStripMenuItem Login = new Row("登录后自动连接", Kind.Setting);
     internal readonly ToolStripMenuItem RememberRoute = new Row("记住上次网络选择", Kind.Setting);
     internal readonly ToolStripMenuItem CheckUpdates = new Row("检查更新", Kind.Update);
@@ -27,9 +25,9 @@ internal sealed class TrayMenu : ContextMenuStrip
         DropShadowEnabled = false;
         ShowImageMargin = ShowCheckMargin = false;
         Font = labelFont;
-        Offline.ToolTipText = "开盖、唤醒或断网时自动连接，可能使用手机流量。与同账号自动连接二选一。";
+        Offline.ToolTipText = "开盖、唤醒或断网时自动连接，可能使用手机流量。";
         RememberRoute.ToolTipText = "下次连接时沿用上次手动选择的自动切换、Wi-Fi 或移动数据。";
-        Items.AddRange(new ToolStripItem[] { OpenPanel, usage, new ToolStripSeparator(), Offline, Account, Login, RememberRoute,
+        Items.AddRange(new ToolStripItem[] { OpenPanel, usage, new ToolStripSeparator(), Offline, Login, RememberRoute,
             new ToolStripSeparator(), CheckUpdates, Quit });
         ApplyTheme(theme);
         MeasureRows();
@@ -41,42 +39,12 @@ internal sealed class TrayMenu : ContextMenuStrip
         if (counts is { } current) usage.Update(current, connected);
     }
 
-    internal string AccountDetail { get; private set; } = "正在核验账号…";
-    internal bool AccountCancelOnly { get; private set; }
-
-    internal void SetAccount(AutoConnectMode mode, AccountTrustSnapshot? snapshot)
-    {
-        bool ready = AutoConnectTrust.Verified(snapshot);
-        // A paused preference may be cancelled. It cannot be enabled without verification.
-        AccountCancelOnly = !ready && snapshot != null && mode == AutoConnectMode.SameAccount;
-        Account.Text = AccountCancelOnly ? "关闭同账号自动连接" : "同账号自动连接";
-        Account.Enabled = ready || AccountCancelOnly;
-        Account.Checked = ready && mode == AutoConnectMode.SameAccount;
-        AccountDetail = snapshot switch
-        {
-            null => "正在核验账号…",
-            { Level: AccountTrustLevel.VerifiedAndLinked } => "已核验 · 手机已关联",
-            { Level: AccountTrustLevel.VerifiedUnlinked, HasPhoneLink: true } => "原关联待核验",
-            { Level: AccountTrustLevel.VerifiedUnlinked } => "本机账号已核验",
-            { LoginStatus: 1 } => "本机账号未登录",
-            { LoginStatus: 9 } => "账号未核验 · HMS 9",
-            { TimedOut: true } => "核验超时 · 手动连接",
-            _ => "账号暂不可用"
-        };
-        Account.AccessibleName = $"{Account.Text}，{AccountDetail}";
-        Account.AccessibleDescription = Account.ToolTipText = AccountCancelOnly
-            ? $"{snapshot!.Summary}。同账号自动连接已暂停，核验成功后恢复。点击可关闭此设置。"
-            : snapshot?.Summary ?? AccountDetail;
-        Account.Invalidate();
-    }
-
     internal void SetState(AutoConnectMode mode, bool paired, bool atLogin, bool rememberRoute,
-        AccountTrustSnapshot? snapshot)
+        bool connectAtLogin)
     {
         Offline.Checked = mode == AutoConnectMode.Offline;
         Offline.Enabled = paired || Offline.Checked;
-        SetAccount(mode, snapshot);
-        Login.Text = mode == AutoConnectMode.Off ? "登录后自动连接" : "登录后自动启动";
+        Login.Text = mode == AutoConnectMode.Off && (!atLogin || connectAtLogin) ? "登录后自动连接" : "登录后自动启动";
         Login.Checked = atLogin;
         Login.Enabled = paired || atLogin;
         RememberRoute.Checked = rememberRoute;
@@ -116,8 +84,7 @@ internal sealed class TrayMenu : ContextMenuStrip
             item.Margin = item.Padding = Padding.Empty;
             // WinForms insets a static label by four logical pixels on either side.
             item.Size = item == usage ? new Size(width - D(8), Math.Max(D(42), Font.Height * 2 + D(6))) :
-                new Size(width, item == Account ? Math.Max(D(46), Font.Height * 2 + D(8)) :
-                    item is ToolStripSeparator ? D(7) : height);
+                new Size(width, item is ToolStripSeparator ? D(7) : height);
         }
         ResumeLayout();
     }
@@ -167,8 +134,7 @@ internal sealed class TrayMenu : ContextMenuStrip
             var label = Enabled && Selected ? theme.Accent : ink;
             if (kind == Kind.Setting)
             {
-                if (this != menu.Account || !menu.AccountCancelOnly)
-                    DrawSwitch(g, menu, Width - x, middle, ink);
+                DrawSwitch(g, menu, Width - x, middle, ink);
             }
             else
             {
@@ -195,13 +161,7 @@ internal sealed class TrayMenu : ContextMenuStrip
             int right = Width - D(kind == Kind.Setting ? 50 : 14);
             const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding |
                 TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
-            if (this == menu.Account)
-            {
-                TextRenderer.DrawText(g, Text, Font, new Rectangle(x, D(3), right - x, middle - D(3)), label, flags);
-                TextRenderer.DrawText(g, menu.AccountDetail, Font,
-                    new Rectangle(x, middle, right - x, middle - D(3)), menu.theme.Muted, flags);
-            }
-            else TextRenderer.DrawText(g, Text, Font, new Rectangle(x, 0, right - x, Height), label, flags);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(x, 0, right - x, Height), label, flags);
         }
 
         private void DrawSwitch(Graphics g, TrayMenu menu, int right, int mid, Color ink)

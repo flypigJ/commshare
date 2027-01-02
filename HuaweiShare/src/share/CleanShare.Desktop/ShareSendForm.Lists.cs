@@ -34,8 +34,6 @@ internal sealed partial class ShareSendForm
         string title = peer?.Name ?? (scanning ? "正在搜索附近设备" : devices.Count == 0 ? "选择附近设备" : $"发现 {devices.Count} 台设备");
         string description = peer switch
         {
-            { IsLinked: true } when CanAutoAccept => "已关联的同账号手机",
-            { IsSameAccount: true } => "同账号候选设备",
             not null => "可通过附近分享连接",
             _ when receiverStatus == ShareHotspot.BusyMessage => "正在等待 Wi-Fi 直连",
             _ when !enabled || localNotice.Length > 0 && devices.Count == 0 => receiverStatus,
@@ -47,7 +45,7 @@ internal sealed partial class ShareSendForm
     private void ChoosePeer()
     {
         Go(View.Recipients);
-        if (!IsPreview && !scanning && devices.Count == 0) _ = RefreshAllAsync();
+        if (!IsPreview && !scanning && devices.Count == 0) _ = ScanDevicesAsync();
     }
 
     private string ContentDetail()
@@ -134,7 +132,7 @@ internal sealed partial class ShareSendForm
         Heading("附近设备", Back);
         foreach (var peer in devices)
         {
-            string hint = peer.IsLinked && CanAutoAccept ? "已关联的同账号手机" : peer.IsSameAccount ? "同账号候选设备" : "附近可分享";
+            string hint = "附近可分享";
             if (devices.Count(d => d.Name == peer.Name) > 1) hint += " · " + peer.Id[^Math.Min(peer.Id.Length, 4)..];
             Row("\uE8EA", peer.Name, hint, () =>
             {
@@ -145,7 +143,7 @@ internal sealed partial class ShareSendForm
         }
         if (devices.Count == 0)
             Note(scanning ? "正在搜索附近设备…" : localNotice.Length > 0 ? localNotice : "请开启手机蓝牙和 WLAN，并将华为分享设为可见。");
-        FooterButton(scanning ? "正在搜索…" : "重新搜索", async () => await RefreshAllAsync(), !scanning);
+        FooterButton(scanning ? "正在搜索…" : "重新搜索", async () => await ScanDevicesAsync(), !scanning);
     }
 
     private void History()

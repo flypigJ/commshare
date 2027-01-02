@@ -56,8 +56,7 @@ internal sealed class DevicePicker : Panel
         int index = Array.FindIndex(phones, p => p.Address == anchor);
         page = index >= 0 ? index / PageSize : Math.Min(page, LastPage);
         if (!phones.Any(p => p.Address == preferredAddress))
-            preferredAddress = phones is [var only] ? only.Address :
-                phones.FirstOrDefault(p => p.AccountCandidate)?.Address;
+            preferredAddress = phones is [var only] ? only.Address : null;
         BindPage();
     }
 
@@ -67,8 +66,8 @@ internal sealed class DevicePicker : Panel
         // Keep the distinguishing digits visible even when the phone name is ellipsized.
         if (options.Any(other => other.Address != phone.Address &&
                 string.Equals(other.Name, phone.Name, StringComparison.CurrentCultureIgnoreCase)))
-            return (phone.AccountCandidate ? "同账号" : "附近") + " · " + phone.Address[^5..];
-        return phone.AccountCandidate ? "同账号手机" : "附近的手机";
+            return "附近 · " + phone.Address[^5..];
+        return "附近的手机";
     }
 
     private void BindPage()

@@ -56,7 +56,7 @@
 
 Use an x64 PC with Bluetooth and Wi-Fi Direct running Windows 10 (version 2004 or later) or Windows 11. Enable Bluetooth and Wi-Fi on both devices. CommShare also requires a phone that supports communication sharing and runs HarmonyOS 5 or later.
 
-**Manual file transfers and six-digit pairing work without Huawei PC Manager or HMS Core.**
+**Both apps work without Huawei PC Manager or HMS Core. Confirm each incoming transfer on the PC.**
 
 ## Install or upgrade
 
@@ -98,7 +98,7 @@ Files go to `%USERPROFILE%\Downloads\HuaweiShareLocal` by default. Click the clo
 
 > Transfers are local. This edition has no remote sharing, cloud relay or cloud device registration. If the app is waiting for Wi-Fi Direct, pause CommShare, wireless projection or your mobile hotspot and try again.
 
-[View the receive prompt, automatic acceptance and HuaweiShare build instructions](HuaweiShare/README.en.md)
+[View the receive prompt and HuaweiShare build instructions](HuaweiShare/README.en.md)
 
 ## CommShare
 
@@ -145,7 +145,7 @@ dotnet run --project HuaweiShare/src/share/CleanShare.Tests/CleanShare.Tests.csp
 dotnet run --project HuaweiShare/src/share/CleanShare.LiveProbe/CleanShare.LiveProbe.csproj -c Release --no-build -- --self-test
 dotnet run --project CommShare/tests/Connection/ConnectionChecks.csproj -c Release --no-build
 dotnet run --project CommShare/tests/PairedLink/PairedLink.csproj -c Release --no-build
-dotnet run --project CommShare/tests/Popup/PopupChecks.csproj -c Release --no-build -- --check-local-trust
+dotnet run --project CommShare/tests/Popup/PopupChecks.csproj -c Release --no-build -- --check-startup
 ```
 
 </details>

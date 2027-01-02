@@ -1,11 +1,10 @@
 using Windows.Devices.Bluetooth.Advertisement;
 using Windows.Security.Cryptography;
 
-namespace HmsDiscovery;
+namespace CleanShare.LiveProbe;
 
-// Same short CleanShare discovery request for all three callers. No account
-// data, phone identity or user-provided name is transmitted.
-public sealed class ShareInvitation : IDisposable
+// Advertise the local adapter only, without a phone identity or user-provided name.
+internal sealed class ShareInvitation : IDisposable
 {
     private readonly BluetoothLEAdvertisementPublisher publisher = new();
     private bool started;

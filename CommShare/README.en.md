@@ -60,19 +60,14 @@ To disconnect, right-click the tray icon, select **打开通信共享** (Open Co
 
 ## Connect automatically after restarting your PC
 
-After pairing, right-click the tray icon. Choose either **无网时连接已配对手机** (Connect when offline) or **同账号自动连接** (Same account), or leave both off.
+After pairing, right-click the tray icon to configure automatic connections. New installations default to manual connections.
 
-- **Connect only when offline.** Enable **无网时连接已配对手机**. When you open the lid, wake the PC or lose connectivity, CommShare gives Windows time to reconnect to Wi-Fi before trying your phone.
-- **Connect at sign-in.** Turn both modes off and enable **登录后自动连接** (Connect at sign-in). Sign in to Windows and approve the administrator prompt. CommShare will try the last paired phone.
-- **Start at sign-in and wait.** With either mode enabled, the sign-in option reads **登录后自动启动** (Start at sign-in). Turn it on to launch CommShare at sign-in and connect when the conditions for your chosen mode are met.
+- **无网时连接已配对手机** (Connect when offline). When you open the lid, wake the PC or lose connectivity, CommShare gives Windows time to reconnect to Wi-Fi before trying your phone. Enable **登录后自动启动** (Start at sign-in) to run the same check when you sign in.
+- **登录后自动连接** (Connect at sign-in). Turn off offline connections and enable this option. Sign in to Windows and approve the administrator prompt. CommShare will try the last paired phone.
+
+If only **登录后自动启动** is checked after an upgrade, CommShare starts with Windows and waits for you to connect. To connect immediately at sign-in, turn off both offline connections and automatic startup, then enable **登录后自动连接**.
 
 **停止共享** (Stop sharing) and **取消连接** (Cancel connection) pause automatic connections for this run. Click **开始共享** (Start sharing) to resume.
-
-## Optional same-account connections
-
-Both devices must already be signed in to the same Huawei ID. This version checks your local sign-in through the account components of HMS Core `6.9.0.300` on Windows and verifies the paired phone’s identity when connecting. CommShare does not sign you in or register the PC with Huawei’s cloud.
-
-If the tray menu shows **账号未核验 · HMS 9** (Account unverified) or **核验超时 · 手动连接** (Verification timed out), same-account connections pause. You can still pair with a six-digit code and connect manually. Reopen the tray menu to retry verification.
 
 ## Manage CommShare in Quick Settings (Win+A)
 

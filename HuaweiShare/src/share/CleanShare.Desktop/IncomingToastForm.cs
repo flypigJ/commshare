@@ -20,7 +20,6 @@ internal sealed class IncomingToastForm : SharePopup
     private ShareRow? identity;
     private ReceiveIndicator? progress;
     private Label? label;
-    private bool automatic;
     private int cardVersion;
 
     protected override bool ShowWithoutActivation => true;
@@ -57,9 +56,8 @@ internal sealed class IncomingToastForm : SharePopup
     private int Remaining => Math.Max(0, 30 - (int)elapsed.Elapsed.TotalSeconds);
     private string SenderDetail()
     {
-        if (phase == Phase.Completed) return automatic ? "同账号设备 · 已自动接收" : "附近分享 · 已接收";
-        string sender = request?.IsTrustedSameAccount == true ? "同账号设备" : "附近设备";
-        return phase == Phase.Pending ? $"{sender} · {Remaining} 秒后拒绝" : sender + (automatic ? " · 自动接收" : " · 接收中");
+        if (phase == Phase.Completed) return "附近分享 · 已接收";
+        return phase == Phase.Pending ? $"附近设备 · {Remaining} 秒后拒绝" : "附近设备 · 接收中";
     }
 
     internal Task<bool> ShowPendingApprovalAsync(IncomingApprovalRequest offer, Action onCancel)
@@ -82,7 +80,6 @@ internal sealed class IncomingToastForm : SharePopup
         cancel = onCancel;
         status = "";
         percent = 0;
-        automatic = false;
     }
 
     private void EndPending(bool accepted)
@@ -101,16 +98,9 @@ internal sealed class IncomingToastForm : SharePopup
         if (animate) DismissAnimated(); else Hide();
     }
 
-    internal void ShowAutoAccepted(IncomingApprovalRequest offer, Action onCancel)
-    {
-        Begin(offer, onCancel);
-        ShowTransferringState(true);
-    }
-
-    internal void ShowTransferringState(bool autoAccepted)
+    internal void ShowTransferringState()
     {
         EndPending(true);
-        automatic = autoAccepted;
         phase = Phase.Receiving;
         status = "正在准备接收…";
         ShowCard();
@@ -136,7 +126,6 @@ internal sealed class IncomingToastForm : SharePopup
         request = null;
         result = completed;
         phase = Phase.Completed;
-        automatic = completed.AutoAccepted;
         status = "";
         ShowCard(replace: !sameFiles);
     }
@@ -171,7 +160,7 @@ internal sealed class IncomingToastForm : SharePopup
         }
         Heading(phase == Phase.Pending ? "收到分享" : "附近分享");
         identity = Identity("phone.png", request?.SenderName ?? result?.SenderOrPeerName ?? "附近设备", SenderDetail(),
-            online: phase != Phase.Pending || request?.IsTrustedSameAccount == true);
+            online: phase != Phase.Pending);
         string? text = result?.TextContent ?? request?.TextPreview;
         int count = request?.Files.Count ?? result?.Files.Count ?? 0;
         string first = Path.GetFileName(request?.Files.FirstOrDefault()?.Name ?? result?.Files.FirstOrDefault()?.SavedFileName ?? "文件");
@@ -184,12 +173,11 @@ internal sealed class IncomingToastForm : SharePopup
             file == null ? null : OnThisCard(() => OpenShell(file)), suffix: file == null ? "" : "打开文件");
         if (phase == Phase.Pending)
         {
-            if (request?.IsTrustedSameAccount != true)
-                Note("未核验同账号身份，请确认发送方。");
+            Note("请核对发送方和分享内容。");
             Pair("接收", ActionGlyph.Accept, OnThisCard(() =>
             {
                 if (Remaining <= 0 || approval == null) { DismissPending(animate: true); return; }
-                ShowTransferringState(false);
+                ShowTransferringState();
             }), "拒绝", ActionGlyph.Decline, OnThisCard(() => DismissPending(animate: true)));
         }
         else if (phase == Phase.Receiving)

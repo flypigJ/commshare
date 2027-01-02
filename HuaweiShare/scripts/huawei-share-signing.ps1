@@ -25,7 +25,7 @@ function Set-HuaweiShareSignature {
     )
     $files = @('HuaweiShare.exe')
     if (!$Launcher) {
-        $files += @('HuaweiShare.dll', 'HmsDiscovery.exe', 'HmsDiscovery.dll',
+        $files += @('HuaweiShare.dll',
             'CleanShare.dll', 'CleanShare.LiveProbe.exe', 'CleanShare.LiveProbe.dll',
             'shell-menu\CleanShareMenu.dll', 'shell-menu\CleanShareMenuHost.exe')
     }

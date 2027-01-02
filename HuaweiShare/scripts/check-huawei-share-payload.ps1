@@ -3,7 +3,7 @@ param([Parameter(Mandatory)][string]$Directory)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $payload = (Get-Item -LiteralPath $Directory).FullName
-$apps = 'HuaweiShare', 'CleanShare.LiveProbe', 'HmsDiscovery'
+$apps = 'HuaweiShare', 'CleanShare.LiveProbe'
 # Only the Windows API projections ship alongside the project assemblies.
 $required = @(
     'CleanShare.dll', 'Microsoft.Windows.SDK.NET.dll', 'WinRT.Runtime.dll',

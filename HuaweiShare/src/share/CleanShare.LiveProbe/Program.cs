@@ -7,7 +7,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using CleanShare.DFile;
-using HmsDiscovery;
 using NearbyShare;
 using Windows.Devices.Bluetooth;
 
@@ -32,49 +31,12 @@ public sealed record LiveProbeSummary(
 
 internal static class Program
 {
-    private static async Task<int> SetupAsync()
-    {
-        try
-        {
-            Console.WriteLine("请解锁手机，开启华为分享，并确认手机和电脑登录的是同一个华为账号。");
-            int result = await PhoneDiscovery.ListAsync(invite: true, accountOnly: true);
-            if (result != 0) return result;
-            Console.WriteLine("只使用文件分享可直接回车退出。通信共享和多屏协同若已关联也无需重复操作。");
-            Console.WriteLine("要建立本机关联，请先确认 Windows 只配对了一部手机，且就是上方目标。");
-            Console.Write("确认后输入手机的 16 位编号并回车，或直接回车跳过。 ");
-            string? selected = Console.ReadLine()?.Trim();
-            return string.IsNullOrEmpty(selected) ? 0 : await PhoneGatt.RunAsync(selected, remember: true);
-        }
-        catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
-    }
-
     public static async Task<int> Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
 
-        if (args is ["account", "setup"]) return await SetupAsync();
-        if (args is ["account", "link", var deviceId])
-            return await PhoneGatt.RunAsync(deviceId, remember: true);
-        if (args is ["account", "unlink"])
-        {
-            try { AccountScan.Forget(); Console.WriteLine("已移除本机账号关联。蓝牙配对未更改。"); return 0; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            { Console.Error.WriteLine("无法移除本机账号关联。"); return 1; }
-        }
-        if (args is ["account"])
-        {
-            try
-            {
-                using var account = await AccountSession.OpenAsync();
-                Console.WriteLine($"HMS 已登录，当前账号已核对。官方账号 SDK {account.SdkVersion}。");
-                return 0;
-            }
-            catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
-        }
-
-        if (args is ["discover"] or ["discover", "--legacy" or "--scan-only" or "--account"])
-            return await PhoneDiscovery.ListAsync(legacyOnly: args is [_, "--legacy"], invite: args is not [_, "--scan-only"],
-                accountOnly: args is [_, "--account"]);
+        if (args is ["discover"] or ["discover", "--legacy" or "--scan-only"])
+            return await PhoneDiscovery.ListAsync(legacyOnly: args is [_, "--legacy"], invite: args is not [_, "--scan-only"]);
         if (args is ["check-phone", var name])
             return await PhoneDiscovery.CheckPairedAsync(name);
         if (args is ["handshake", var peer])
@@ -160,18 +122,16 @@ internal static class Program
         }
         if (options == null)
         {
-            Console.Error.WriteLine("用法: CleanShare.LiveProbe receive [--out-dir <目录>] [--seconds 15..600] [--name <广播名>] [--backend <模式>] [--accept-account] [--max-batches 1..100] [--summary-out <文件>] [--events <新文件>]");
+            Console.Error.WriteLine("用法: CleanShare.LiveProbe receive [--out-dir <目录>] [--seconds 15..600] [--name <广播名>] [--backend <模式>] [--max-batches 1..100] [--summary-out <文件>] [--events <新文件>]");
             Console.Error.WriteLine("发送: CleanShare.LiveProbe discover，然后 send <发现编号> <文件> [其他文件...]");
-            Console.Error.WriteLine("HMS: account 检查登录 | discover --account 仅显示账号候选");
             Console.Error.WriteLine("检查: CleanShare.LiveProbe --check | --self-test");
             Console.Error.WriteLine("发送端检查: discover | check-phone <配对名称> | handshake <发现编号> | --sender-test");
             return args is ["--help"] ? 0 : 2;
         }
 
-        if (!options.AcceptAccount &&
-            (Console.IsInputRedirected || Console.IsOutputRedirected))
+        if (Console.IsInputRedirected || Console.IsOutputRedirected)
         {
-            Console.Error.WriteLine("接收需要交互式控制台，或指定 --accept-account。");
+            Console.Error.WriteLine("接收需要交互式控制台确认。");
             return 2;
         }
         using var instance = new Mutex(false, @"Local\CleanShareLocal.LiveProbe.Receiver", out bool created);
@@ -220,7 +180,6 @@ internal static class Program
                 options.Backend,
                 options.DisplayName,
                 cts.Token,
-                options.AcceptAccount,
                 options.MaxBatches);
 
             string summaryJson = JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
@@ -257,7 +216,6 @@ internal static class Program
         string Backend,
         string DisplayName,
         string? StopSignalPath,
-        bool AcceptAccount,
         int MaxBatches,
         string? SummaryOutPath);
 
@@ -265,23 +223,9 @@ internal static class Program
     {
         bool standalone = args is ["receive", ..];
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        bool acceptAccount = false;
         for (int i = standalone ? 1 : 0; i < args.Length;)
         {
             string arg = args[i];
-            if (arg == "--accept-account")
-            {
-                bool flagValue = true;
-                int advance = 1;
-                if (i + 1 < args.Length && args[i + 1] is "true" or "false")
-                {
-                    flagValue = args[i + 1] == "true";
-                    advance = 2;
-                }
-                acceptAccount = flagValue;
-                i += advance;
-                continue;
-            }
             if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]) ||
                 arg is not ("--events" or "--out-dir" or "--seconds" or "--name" or "--backend" or "--stop" or "--max-batches" or "--summary-out") ||
                 !map.TryAdd(arg, args[i + 1])) return null;
@@ -305,7 +249,7 @@ internal static class Program
         string? stopPath = map.GetValueOrDefault("--stop");
         string? summaryOut = map.TryGetValue("--summary-out", out var sumPath) ? Path.GetFullPath(sumPath) : null;
         return new CliOptions(seconds, eventsPath, outDir, backend, displayName, stopPath,
-            acceptAccount, maxBatches, summaryOut);
+            maxBatches, summaryOut);
     }
 
     private static async Task RunLocalAdapterSelfTestAsync()
@@ -444,7 +388,6 @@ internal static class LiveShareReceiver
         string backend,
         string displayName,
         CancellationToken cancellationToken,
-        bool acceptAccount = false,
         int maxBatches = 1)
     {
         if (seconds is < 15 or > 600)
@@ -508,10 +451,6 @@ internal static class LiveShareReceiver
 
         var sessions = new ConcurrentDictionary<string, KeyResponder>();
         ReceiverLink.Peer? expectedTcpPeer = null;
-        using var observer = acceptAccount && IncomingTrustVerifier.HasLocalPhoneLink
-            ? await PassiveAccountObserver.TryStartAsync(lifetime.Token) : null;
-        if (observer != null)
-            await IncomingTrustVerifier.QueryTrustSnapshotAsync(lifetime.Token, observer);
         int bleReady = 0, tcpReady = 0, previewOffers = 0, completedTransfers = 0, dtcpSessionSeq = 0;
         int batchLimit = Math.Clamp(maxBatches, 1, 100);
         var allReceived = new ConcurrentQueue<ReceivedFileRecord>();
@@ -624,20 +563,6 @@ internal static class LiveShareReceiver
                                 return;
                             }
 
-                            bool peerTrusted = false;
-                            if (acceptAccount && observer != null && ReferenceEquals(peer, Volatile.Read(ref expectedTcpPeer)))
-                            {
-                                using var trustCts = CancellationTokenSource.CreateLinkedTokenSource(appToken);
-                                trustCts.CancelAfter(TimeSpan.FromSeconds(5));
-                                try
-                                {
-                                    var decision = await IncomingTrustVerifier.VerifyIncomingGattPeerAsync(
-                                        peer.DeviceId, observer, trustCts.Token);
-                                    peerTrusted = decision.Trusted && ReferenceEquals(peer, Volatile.Read(ref expectedTcpPeer));
-                                }
-                                catch (OperationCanceledException) when (!appToken.IsCancellationRequested) { }
-                            }
-                            bool shouldAutoApprove = acceptAccount && peerTrusted;
                             IReadOnlyList<ReceivedFileRecord> savedList;
                             if (incomingOffer.Kind == IncomingOfferKind.Text)
                             {
@@ -647,11 +572,6 @@ internal static class LiveShareReceiver
                                     outputDirectory,
                                     async (_, ct) =>
                                     {
-                                        if (shouldAutoApprove)
-                                        {
-                                            lifetime.CancelAfter(Timeout.Infinite);
-                                            return true;
-                                        }
                                         if (Console.IsInputRedirected || Console.IsOutputRedirected) return false;
                                         Console.WriteLine($"[3/4] 收到文本分享（{incomingOffer.TextContent?.Length ?? 0} 字符）。30 秒内按 Y 接收，其他键拒绝。");
                                         using var dl = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -678,7 +598,7 @@ internal static class LiveShareReceiver
                                     hotspot.Address!,
                                     remote.Address,
                                     outputDirectory,
-                                    shouldAutoApprove ? (_, _) => Task.FromResult(true) : ReceiveBatch.AskAsync,
+                                    ReceiveBatch.AskAsync,
                                     Log,
                                     lifetime.Token,
                                     onAccepted: () => lifetime.CancelAfter(Timeout.Infinite),

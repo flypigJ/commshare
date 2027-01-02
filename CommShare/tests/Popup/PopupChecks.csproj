@@ -12,16 +12,15 @@
     <RootNamespace>CommShare</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/account/HmsDiscovery/HmsDiscovery.csproj" />
     <Compile Include="../../src/Desktop/SharingWindow.cs;../../src/Desktop/Popup*.cs;../../src/Desktop/SignalFrame.cs;../../src/Desktop/ShellLayout.cs;../../src/Desktop/ShellIndicator.cs" />
     <Compile Include="../../src/Desktop/Phone*.cs;../../src/Desktop/PairingAttempt.cs;../../src/Desktop/TrustStatus.cs" />
     <Compile Include="../../src/Desktop/AutoConnect*.cs;../../src/Desktop/OfflineCheck.cs;../../src/Desktop/CommShareSettings.cs" />
     <Compile Include="../../src/Desktop/Tile*.cs" />
     <Compile Include="../../src/Desktop/NetworkNotifications.cs" />
     <Compile Include="../../src/Desktop/ReleaseUpdate.cs" />
-    <Compile Include="../../src/Desktop/DesktopStartup.cs" />
+    <Compile Include="../../src/Desktop/DesktopStartup.cs;../../src/Desktop/TrayApplication.cs" />
     <Compile Include="../../src/Desktop/WifiRadio.cs" />
-    <Compile Include="../../src/Identity/IndependentIdentityStore.cs;../../src/Identity/IndependentBindingStore.cs;../../src/Identity/WindowsDeviceInfo.cs;../../src/Identity/SameAccountTrustStore.cs;../../src/Identity/RfcommChannelCache.cs;../../src/Identity/MemoryTrimmer.cs" />
+    <Compile Include="../../src/Identity/IndependentIdentityStore.cs;../../src/Identity/IndependentBindingStore.cs;../../src/Identity/WindowsDeviceInfo.cs;../../src/Identity/RfcommChannelCache.cs;../../src/Identity/MemoryTrimmer.cs" />
     <EmbeddedResource Include="../../src/Desktop/Assets/*.png;../../src/Desktop/Assets/*.ico" Link="Assets/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

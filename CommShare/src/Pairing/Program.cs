@@ -73,7 +73,6 @@ internal static class Program
                         throw new ArgumentException("Invalid target Bluetooth address.");
                     report["targetSha256"] = Hash(Encoding.UTF8.GetBytes(compact.ToUpperInvariant()));
                     bool useChannelCache = options.GetValueOrDefault("use-channel-cache") == "true";
-                    bool requireAccountProof = options.GetValueOrDefault("require-account-proof") == "true";
                     uint cachedChannel = useChannelCache ? RfcommChannelCache.TryRead(state, address) : 0;
                     var watch = Stopwatch.StartNew();
                     using var transport = await WindowsRfcommTransport.ConnectAsync(address, SoftBusFrames.ServiceId,
@@ -94,8 +93,7 @@ internal static class Program
                         {
                             bool sessionRequested = command is "probe-session" or "negotiate-capability" or "initialize-ril" or "activate-network" or "setup-data-call";
                             var authentication = await IndependentAuthentication.RunAsync(transport, identity, binding,
-                                cancellation.Token, sessionRequested, command is "negotiate-capability" or "initialize-ril" or "activate-network" or "setup-data-call", captureRilDirectory, command is "initialize-ril" or "activate-network" or "setup-data-call", captureControlDirectory, command is "activate-network" or "setup-data-call", command == "setup-data-call", probeP2pInterface: command == "probe-p2p-interface",
-                                targetBluetoothAddress: target, accountProofStateDirectory: state, requireAccountProof: requireAccountProof);
+                                cancellation.Token, sessionRequested, command is "negotiate-capability" or "initialize-ril" or "activate-network" or "setup-data-call", captureRilDirectory, command is "initialize-ril" or "activate-network" or "setup-data-call", captureControlDirectory, command is "activate-network" or "setup-data-call", command == "setup-data-call", probeP2pInterface: command == "probe-p2p-interface");
                             if (transport.UsedPreferredChannel && RfcommChannelCache.CanRetryWithSdp(authentication))
                             {
                                 RfcommChannelCache.Clear(state);
@@ -105,8 +103,7 @@ internal static class Program
                                 report["cachedChannelFallback"] = true;
                                 if (sdpTransport.RemoteChannel is uint sdpCh) report["remoteChannel"] = sdpCh;
                                 authentication = await IndependentAuthentication.RunAsync(sdpTransport, identity, binding,
-                                    cancellation.Token, sessionRequested, command is "negotiate-capability" or "initialize-ril" or "activate-network" or "setup-data-call", captureRilDirectory, command is "initialize-ril" or "activate-network" or "setup-data-call", captureControlDirectory, command is "activate-network" or "setup-data-call", command == "setup-data-call", probeP2pInterface: command == "probe-p2p-interface",
-                                    targetBluetoothAddress: target, accountProofStateDirectory: state, requireAccountProof: requireAccountProof);
+                                    cancellation.Token, sessionRequested, command is "negotiate-capability" or "initialize-ril" or "activate-network" or "setup-data-call", captureRilDirectory, command is "initialize-ril" or "activate-network" or "setup-data-call", captureControlDirectory, command is "activate-network" or "setup-data-call", command == "setup-data-call", probeP2pInterface: command == "probe-p2p-interface");
                                 if (useChannelCache && authentication["authenticated"] is true && sdpTransport.RemoteChannel is uint refreshed)
                                     RfcommChannelCache.Write(state, address, refreshed);
                             }
@@ -126,8 +123,7 @@ internal static class Program
                                     TimeSpan.FromSeconds(15), cancellation.Token);
                                 report["serviceStartupRetries"] = 1;
                                 authentication = await IndependentAuthentication.RunAsync(retryTransport, identity, binding,
-                                    cancellation.Token, sessionRequested, command is "negotiate-capability" or "initialize-ril" or "activate-network" or "setup-data-call", captureRilDirectory, command is "initialize-ril" or "activate-network" or "setup-data-call", captureControlDirectory, command is "activate-network" or "setup-data-call", command == "setup-data-call", probeP2pInterface: command == "probe-p2p-interface",
-                                    targetBluetoothAddress: target, accountProofStateDirectory: state, requireAccountProof: requireAccountProof);
+                                    cancellation.Token, sessionRequested, command is "negotiate-capability" or "initialize-ril" or "activate-network" or "setup-data-call", captureRilDirectory, command is "initialize-ril" or "activate-network" or "setup-data-call", captureControlDirectory, command is "activate-network" or "setup-data-call", command == "setup-data-call", probeP2pInterface: command == "probe-p2p-interface");
                             }
                             report["authentication"] = authentication;
                             report["authenticated"] = authentication["authenticated"];
@@ -172,7 +168,7 @@ internal static class Program
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i += 2)
         {
-            if (i + 1 >= args.Length || args[i] is not ("--state" or "--target-file" or "--output" or "--pin-file" or "--capture-ril" or "--capture-control" or "--require-account-proof" or "--use-channel-cache") ||
+            if (i + 1 >= args.Length || args[i] is not ("--state" or "--target-file" or "--output" or "--pin-file" or "--capture-ril" or "--capture-control" or "--use-channel-cache") ||
                 !result.TryAdd(args[i][2..], args[i + 1])) throw new ArgumentException("Invalid or duplicate option.");
         }
         return result;

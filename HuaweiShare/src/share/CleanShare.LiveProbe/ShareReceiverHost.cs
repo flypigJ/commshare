@@ -197,7 +197,7 @@ internal sealed class ShareReceiverHost : IAsyncDisposable
                                 var req = new IncomingApprovalRequest(
                                     sessionId, offer.SenderName, IncomingOfferKind.Text,
                                     [], Encoding.UTF8.GetByteCount(offer.TextContent ?? ""),
-                                    offer.TextContent, false, "待本机核验", peer.DeviceId);
+                                    offer.TextContent);
                                 var saved = await ReceiveBatch.RunTextAsync(
                                     command, offer, outputDirectory,
                                     async (_, ct) =>
@@ -211,7 +211,7 @@ internal sealed class ShareReceiverHost : IAsyncDisposable
                                     string batchDir = Path.GetDirectoryName(Path.Combine(outputDirectory, saved[0].SavedFileName)) ?? outputDirectory;
                                     callbacks.OnCompleted?.Invoke(new CompletedBatchResult(
                                         sessionId, true, IncomingOfferKind.Text, offer.SenderName, batchDir,
-                                        saved, offer.TextContent, false));
+                                        saved, offer.TextContent));
                                 }
                                 return;
                             }
@@ -223,8 +223,7 @@ internal sealed class ShareReceiverHost : IAsyncDisposable
                                 {
                                     var req = new IncomingApprovalRequest(
                                         sessionId, offer.SenderName, IncomingOfferKind.Files,
-                                        offeredFiles, preview.TotalBytes, null,
-                                        false, "待本机核验", peer.DeviceId);
+                                        offeredFiles, preview.TotalBytes, null);
                                     if (callbacks.OnIncomingApprovalAsync == null) return await ReceiveBatch.AskAsync(offeredFiles, ct);
                                     return await callbacks.OnIncomingApprovalAsync(req, ct);
                                 },
@@ -241,7 +240,7 @@ internal sealed class ShareReceiverHost : IAsyncDisposable
                                 string? maybeText = TryReadSmallTextNote(outputDirectory, savedFiles);
                                 callbacks.OnCompleted?.Invoke(new CompletedBatchResult(
                                     sessionId, true, maybeText != null ? IncomingOfferKind.Text : IncomingOfferKind.Files,
-                                    offer.SenderName, batchDir, savedFiles, maybeText, false));
+                                    offer.SenderName, batchDir, savedFiles, maybeText));
                             }
                         }
                         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

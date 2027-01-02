@@ -23,7 +23,6 @@
     <Compile Include="../../src/Desktop/PairingAttempt.cs" />
     <Compile Include="../../src/Identity/IndependentIdentityStore.cs" />
     <Compile Include="../../src/Identity/IndependentBindingStore.cs" />
-    <Compile Include="../../src/Identity/SameAccountTrustStore.cs" />
     <Compile Include="../../src/Identity/RfcommChannelCache.cs" />
     <Compile Include="../../src/Identity/MemoryTrimmer.cs" />
     <Compile Include="../../src/Identity/ProductStorage.cs" />

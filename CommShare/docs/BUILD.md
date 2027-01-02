@@ -47,14 +47,16 @@ $wintun = 'C:\deps\wintun\bin\amd64\wintun.dll'
 .\tests\SingleFile.ps1 -Exe .\out\single-file\CommShare-Local.exe
 dotnet run --project tests/RawIp/CommShare.Checks.csproj -c Release
 dotnet run --project tests/Connection/ConnectionChecks.csproj -c Release
-dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-local-trust
 dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-startup
 dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-wake
 dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-session
 dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-dismiss
+dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-tray
 dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-indicator .\out\indicator-preview
 dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-menu .\out\menu-preview
 ```
+
+在已解锁的 Windows 桌面上运行 `--check-tray`，它会创建临时托盘图标，用模拟配对数据检查右键菜单和面板是否抢焦点。
 
 第一条命令在临时目录检查打包结果、缓存修复和重复启动。若当前用户无权读取 Windows 防火墙规则，可给脚本加 `-SkipFirewallTest`，跳过依赖该权限的引擎自检。接着分别检查网络转发与选路、连接状态与重连逻辑。`--check-startup` 模拟授权通过、取消和失败，检查面板与托盘的启动时机。`--check-wake` 向隐藏窗口发送模拟开合盖消息，使用模拟网络和共享引擎。验证手机流量是否可用仍需[连接真机](../README.md#第一次连接)。
 
@@ -67,7 +69,6 @@ dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-menu .
 | [Desktop](../src/Desktop/) | 托盘菜单、通信共享面板、自动连接 |
 | [Pairing](../src/Pairing/) 和 [Identity](../src/Identity/) | 蓝牙配对和本地设备身份 |
 | [Engine](../src/Engine/) | 建立和结束共享会话 |
-| [HmsDiscovery](../src/account/HmsDiscovery/) | 可选的本机状态核验与配对手机检查 |
 | [RawIp](../src/RawIp/) | IPv4 转发和网络选择 |
 
 仓库不附带 Npcap、Wintun 或华为 SDK 二进制文件。发布包中包含 Wintun，用户另行安装 [Npcap](https://npcap.com/#download)。再分发前请查阅[第三方许可](../notices/)和[图标来源](../notices/Signal-icons.txt)。

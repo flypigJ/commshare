@@ -7,12 +7,22 @@ internal static class OfflineChecks
     internal static async Task RunAsync()
     {
         static AutoConnectMode Read(object settings) => CommShareSettings.ReadMode(JsonSerializer.SerializeToElement(settings));
-        if (CommShareSettings.ReadMode(null) != AutoConnectMode.SameAccount ||
+        if (CommShareSettings.ReadMode(null) != AutoConnectMode.Off ||
             Read(new { autoConnectSameAccount = false }) != AutoConnectMode.Off ||
-            Read(new { autoConnectSameAccount = true }) != AutoConnectMode.SameAccount ||
+            Read(new { autoConnectSameAccount = true }) != AutoConnectMode.Off ||
             Read(new { autoConnectWhenOffline = "true" }) == AutoConnectMode.Offline ||
-            Read(new { autoConnectSameAccount = false, autoConnectWhenOffline = true }) != AutoConnectMode.Offline)
+            Read(new { autoConnectWhenOffline = true }) != AutoConnectMode.Offline)
             throw new Exception("Saved-phone fallback requires explicit opt-in.");
+
+        static bool Login(object settings) => CommShareSettings.ReadLoginConsent(JsonSerializer.SerializeToElement(settings));
+        var legacy = new { autoConnectSameAccount = true, autoConnectWhenOffline = false };
+        if (CommShareSettings.ReadLoginConsent(null) || Login(legacy) ||
+            Login(new { autoConnectSameAccount = false }) ||
+            !Login(legacy with { autoConnectSameAccount = false }) ||
+            Login(new { autoConnectWhenOffline = true, connectAtLogin = true }) ||
+            Login(new { autoConnectSameAccount = false, autoConnectWhenOffline = false, connectAtLogin = false }) ||
+            !Login(new { connectAtLogin = true }))
+            throw new Exception("Startup must not turn conditional or missing settings into an unconditional connection.");
 
         await Check(true, 800, Disconnected, Disconnected);
         await Check(false, 800, Disconnected, Online);
@@ -43,7 +53,7 @@ internal static class OfflineChecks
             policy.RecordSessionEnd("wifi-direct-lost", false, false, 5000) != 12000 ||
             policy.RecordSessionEnd("mobile-timeout", false, false, 20000) != null)
             throw new Exception("Offline retries must back off and stop without further events.");
-        foreach (string stage in new[] { "trust", "account-mismatch", "mobile-rejected", "direct-rejected", "firewall" })
+        foreach (string stage in new[] { "trust", "identity-mismatch", "mobile-rejected", "direct-rejected", "firewall" })
         {
             policy.RecordManualStart();
             if (policy.RecordSessionEnd(stage, false, false, 1000) != null ||
@@ -55,7 +65,7 @@ internal static class OfflineChecks
         policy.SetMode(AutoConnectMode.Offline);
         if (policy.CanAutoConnect(true, true, false, 900000, true))
             throw new Exception("A mode change overrode manual stop.");
-        Console.WriteLine("Passed: opt-in, wake and Wi-Fi recovery, cancellation, limited Wi-Fi and bounded offline retries.");
+        Console.WriteLine("Passed: opt-in, login consent migration, wake and Wi-Fi recovery, cancellation, limited Wi-Fi and bounded offline retries.");
     }
 
     private static async Task Check(bool expected, int expectedMs, params UplinkState[] samples)

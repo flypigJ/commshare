@@ -19,7 +19,6 @@ internal sealed class TrayMenu : ContextMenuStrip
     internal readonly ToolStripMenuItem DirectoryItem = new Row("打开接收目录", Kind.Command) { Name = "\uE8B7" };
     internal readonly ToolStripMenuItem Paste = new Row("分享剪贴板内容", Kind.Command) { Name = "\uE8C8" };
     internal readonly ToolStripMenuItem Receiving = new Row("后台接收附近分享", Kind.Setting) { CheckOnClick = true };
-    internal readonly ToolStripMenuItem AutoAccept = new Row("已关联手机自动接收", Kind.Setting) { CheckOnClick = true };
     internal readonly ToolStripMenuItem Startup = new Row("开机自动启动", Kind.Setting) { CheckOnClick = true };
     internal readonly ToolStripMenuItem Settings = new Row("设置", Kind.Command) { Name = "\uE713" };
     internal readonly ToolStripMenuItem CheckUpdates = new Row("检查更新", Kind.Command) { Name = "\uE72C" };
@@ -30,10 +29,9 @@ internal sealed class TrayMenu : ContextMenuStrip
         DropShadowEnabled = false;
         ShowImageMargin = ShowCheckMargin = false;
         Font = labelFont;
-        AutoAccept.ToolTipText = "只对已关联且通过本机核验的手机生效。";
         Items.AddRange(new ToolStripItem[] { OpenPanel, new ToolStripSeparator(),
             Nearby, History, Paste, DirectoryItem, new ToolStripSeparator(),
-            Receiving, AutoAccept, Startup, Settings, CheckUpdates, new ToolStripSeparator(), Quit });
+            Receiving, Startup, Settings, CheckUpdates, new ToolStripSeparator(), Quit });
         ApplyTheme(theme);
         MeasureRows();
     }
@@ -60,7 +58,7 @@ internal sealed class TrayMenu : ContextMenuStrip
 
         logo?.Dispose();
         logo = ShareIcons.Launcher(D(16));
-        int label = TextRenderer.MeasureText(AutoAccept.Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+        int label = TextRenderer.MeasureText(Receiving.Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width;
         int width = Math.Max(D(188), label + D(68));
         int height = Math.Max(D(30), Font.Height + D(8));
         SuspendLayout();

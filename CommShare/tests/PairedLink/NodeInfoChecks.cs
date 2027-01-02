@@ -8,7 +8,7 @@ using HwCommShare.Independent.Protocol;
 
 internal static class NodeInfoChecks
 {
-    private enum Case { Ordinary, Request, BadAccount, Certificate, NoAck, Rejected, EarlyAck, MissingLocalAccount, Compression }
+    private enum Case { Ordinary, Request, BadAccount, Certificate, NoAck, Rejected, EarlyAck, Compression }
 
     internal static byte[] Identity(string deviceId, string uuid, bool request)
     {
@@ -39,18 +39,8 @@ internal static class NodeInfoChecks
             using var phone = new Phone(binding, peerSeed, scenario);
             bool entered = false;
             bool expected = scenario is Case.Ordinary or Case.Request;
-            var state = Directory.CreateTempSubdirectory("commshare-paired-");
-            Dictionary<string, object?> report;
-            try
-            {
-                report = await IndependentAuthentication.RunAsync(phone, own, binding, CancellationToken.None,
-                    targetBluetoothAddress: "02:11:22:33:44:55", accountProofStateDirectory: state.FullName,
-                    requireAccountProof: scenario == Case.MissingLocalAccount,
-                    continuation: (_, _) => Task.FromResult<object>(entered = true));
-                if (File.Exists(SameAccountTrustStore.VerifiedPeerPath(state.FullName)) != expected)
-                    throw new Exception($"Unexpected account proof state for {scenario}.");
-            }
-            finally { state.Delete(true); }
+            var report = await IndependentAuthentication.RunAsync(phone, own, binding, CancellationToken.None,
+                continuation: (_, _) => Task.FromResult<object>(entered = true));
             if (entered != expected || !Equals(report["authenticated"], expected) ||
                 !Equals(report["peerRequiresCertificates"], scenario != Case.Ordinary))
                 throw new Exception($"BR {scenario}: {report["outcome"]} at {report["lastStage"]}, " +
@@ -62,8 +52,6 @@ internal static class NodeInfoChecks
                 throw new Exception($"Unexpected NodeInfo acceptance for {scenario}.");
             if (scenario == Case.Rejected && !Equals(report["peerErrorCode"], 16387))
                 throw new Exception("Phone rejection was lost.");
-            if (scenario == Case.MissingLocalAccount && report["outcome"] is not "PeerAccountMismatch")
-                throw new Exception("Same-account proof was not enforced.");
             if (scenario == Case.Compression && report["validationIssue"] is not "unnegotiated-compression")
                 throw new Exception("Unnegotiated compression was misdiagnosed.");
             if (scenario == Case.Certificate && report["validationIssue"] is not "peer-certificate-chain")

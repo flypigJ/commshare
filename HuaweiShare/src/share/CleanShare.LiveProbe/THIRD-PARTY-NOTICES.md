@@ -9,8 +9,7 @@ The application uses Microsoft .NET 10, Microsoft.Windows.SDK.NET.dll and
 WinRT.Runtime.dll from Microsoft.Windows.SDK.NET.Ref 10.0.19041.57 and Windows
 system APIs. Microsoft components retain their respective license terms.
 The Intel advertising backend uses the installed Windows Bluetooth stack.
-Optional local verification uses a compatible HMS Core installation on the PC.
-No Huawei or Honor private binary or account SDK is bundled.
+No Huawei or Honor private binary or SDK is bundled.
 The desktop uses visual assets from the locally supplied HuaweiShare.hap
 (phone-207-next). All Huawei marks and
 artwork belong to their respective owners. This independent local preview is

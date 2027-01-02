@@ -7,7 +7,6 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using CleanShare.LiveProbe;
-using HmsDiscovery;
 
 namespace CleanShare.Desktop;
 
@@ -34,9 +33,6 @@ internal sealed class ReceiverEngineClient : IAsyncDisposable
     private CancellationTokenSource? runCts;
     private Task? runTask;
     private ShareReceiverHost? inProcHost;
-    private PassiveAccountObserver? passiveObserver;
-    internal PassiveAccountObserver? AccountObserver => passiveObserver;
-    internal event Action? PairedPhoneNearby;
     private Process? workerProcess;
     private StreamWriter? pipeWriter;
 
@@ -50,28 +46,11 @@ internal sealed class ReceiverEngineClient : IAsyncDisposable
         this.callbacks = callbacks;
     }
 
-    // Only the interactive process can decide same-account trust, at the approval
-    // boundary. A worker's status bit, an earlier offer or a timeout cannot grant it.
     private async Task<bool> ApproveIncomingAsync(IncomingApprovalRequest request, CancellationToken ct)
     {
         if (callbacks.OnIncomingApprovalAsync == null) return false;
-        var decision = new IncomingTrustDecision(false, "请手动确认来件");
-        if (!string.IsNullOrWhiteSpace(request.PeerBleDeviceId) && IncomingTrustVerifier.HasLocalPhoneLink)
-        {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(5));
-            try
-            {
-                decision = await IncomingTrustVerifier.VerifyIncomingGattPeerAsync(request.PeerBleDeviceId, passiveObserver, timeout.Token);
-            }
-            catch (Exception) when (!ct.IsCancellationRequested)
-            {
-                decision = new IncomingTrustDecision(false, "未能核验同账号，请手动确认");
-            }
-        }
         ct.ThrowIfCancellationRequested();
-        var checkedRequest = request with { IsTrustedSameAccount = decision.Trusted, TrustDetail = decision.Reason };
-        return await callbacks.OnIncomingApprovalAsync(checkedRequest, ct);
+        return await callbacks.OnIncomingApprovalAsync(request, ct);
     }
 
     public async Task StartInProcessAsync(RadioBackendKind backend = RadioBackendKind.Auto)
@@ -82,8 +61,6 @@ internal sealed class ReceiverEngineClient : IAsyncDisposable
             await StopCoreAsync();
             runCts = new CancellationTokenSource();
             var ct = runCts.Token;
-            if (IncomingTrustVerifier.HasLocalPhoneLink)
-                passiveObserver = await PassiveAccountObserver.TryStartAsync(ct, () => PairedPhoneNearby?.Invoke());
             var hostCallbacks = new ReceiverCallbacks
             {
                 OnStateChanged = (state, msg) =>
@@ -130,8 +107,6 @@ internal sealed class ReceiverEngineClient : IAsyncDisposable
             await StopCoreAsync();
             runCts = new CancellationTokenSource();
             var ct = runCts.Token;
-            if (!loopbackNoRunAs && IncomingTrustVerifier.HasLocalPhoneLink)
-                passiveObserver = await PassiveAccountObserver.TryStartAsync(ct, () => PairedPhoneNearby?.Invoke());
             string pipeName = "HuaweiShareLocal.Engine." + Guid.NewGuid().ToString("N");
             string pipeSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 
@@ -297,11 +272,6 @@ internal sealed class ReceiverEngineClient : IAsyncDisposable
             await inProcHost.DisposeAsync();
             inProcHost = null;
         }
-        if (passiveObserver != null)
-        {
-            passiveObserver.Dispose();
-            passiveObserver = null;
-        }
         if (workerProcess != null)
         {
             try
@@ -401,9 +371,8 @@ internal sealed class ReceiverEngineClient : IAsyncDisposable
         {
             // Deterministic cross-process pipe protocol test without hardware radio or UAC.
             await SendAsync(new EnginePipePacket("state", State: "ready", Message: $"{displayName} · 跨进程管道回环就绪"));
-            // The interactive host must discard this unverified "trusted" flag.
             var req = new IncomingApprovalRequest("LOOP-01", "Pura 80 Pro", IncomingOfferKind.Files,
-                [new OfferedFile("test.bin", 4096)], 4096, null, true, "同账号已配对手机容器核验通过");
+                [new OfferedFile("test.bin", 4096)], 4096, null);
             var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             approvals[req.SessionId] = tcs;
             await SendAsync(new EnginePipePacket("approval-request", SessionId: req.SessionId, Approval: req));
@@ -416,7 +385,7 @@ internal sealed class ReceiverEngineClient : IAsyncDisposable
                     Progress: new TransferProgress(req.SessionId, true, 4096, 4096, 1024 * 1024, 100, "test.bin")));
                 await SendAsync(new EnginePipePacket("completed", SessionId: req.SessionId,
                     Completed: new CompletedBatchResult(req.SessionId, true, IncomingOfferKind.Files, "Pura 80 Pro", outDir,
-                        [new ReceivedFileRecord(1, "file_001_test.bin", 4096, "00")], null, false)));
+                        [new ReceivedFileRecord(1, "file_001_test.bin", 4096, "00")], null)));
             }
             await readLoop.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             return 0;

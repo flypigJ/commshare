@@ -1,26 +1,12 @@
-using HmsDiscovery;
-using System.Diagnostics;
-using System.Text;
 using CleanShare.LiveProbe;
 
 namespace CleanShare.Desktop;
 
-internal sealed record DiscoveredDeviceView(
-    string Id,
-    string Name,
-    bool IsSameAccount,
-    bool CanConnect,
-    int Reports,
-    bool CanAssociate = false,
-    bool IsLinked = false)
-{
-    internal DiscoveredDeviceView WithoutTrust() =>
-        this with { IsLinked = false, CanAssociate = false, IsSameAccount = false };
-}
+internal sealed record DiscoveredDeviceView(string Id, string Name, bool CanConnect);
 
 internal sealed partial class ShareSendForm : SharePopup
 {
-    private enum View { Home, Contents, Recipients, History, Settings, NearbyAccount, Computer, Confirm }
+    private enum View { Home, Contents, Recipients, History, Settings, Computer, Confirm }
     private readonly ShareSettings settings;
     private readonly Func<Task> onSettingsChanged;
     private readonly Func<Task> onRequestIntelBoost;
@@ -38,11 +24,7 @@ internal sealed partial class ShareSendForm : SharePopup
     private readonly TransferHistory history;
     private readonly CancellationTokenSource lifetime = new();
     private View view, returnView;
-    private readonly NearbyAccountMonitor? accountMonitor;
-    private AccountTrustSnapshot? trustSnapshot;
-    private bool inspecting;
-    private bool LocalAccountVerified => trustSnapshot?.Level is AccountTrustLevel.VerifiedAndLinked or AccountTrustLevel.VerifiedUnlinked;
-    private bool scanning, sending, updating, linking;
+    private bool scanning, sending, updating;
     private string receiverStatus = "";
     private string localNotice = "";
     private string note = "";
@@ -53,8 +35,7 @@ internal sealed partial class ShareSendForm : SharePopup
     private Label? progressLabel;
     private string? deviceDraft;
     private (string Title, string Detail, string Button, Func<Task> Accept)? confirmation;
-    private bool Locked => sending || updating || linking;
-    internal bool CanAutoAccept => trustSnapshot?.Level == AccountTrustLevel.VerifiedAndLinked;
+    private bool Locked => sending || updating;
     internal bool CanOpenPage => !Locked && !Interacting;
     private bool HasContent => selectedPaths.Count != 0 || pendingTextPayload != null;
     private DiscoveredDeviceView? LocalPeer => devices.FirstOrDefault(d => d.Id == selectedDeviceId && d.CanConnect);
@@ -69,11 +50,9 @@ internal sealed partial class ShareSendForm : SharePopup
         Func<CancellationToken, Task>? pauseReceiverForSend = null,
         Func<Task>? resumeReceiverAfterSend = null,
         TransferHistory? transfers = null,
-        bool preview = false, NearbyAccountMonitor? accountMonitor = null) : base(overrideTheme ?? PopupTheme.Current, preview, dismiss: true)
+        bool preview = false) : base(overrideTheme ?? PopupTheme.Current, preview, dismiss: true)
     {
         this.settings = settings;
-        this.accountMonitor = accountMonitor;
-        trustSnapshot = accountMonitor?.Current;
         this.onSettingsChanged = onSettingsChanged;
         this.onRequestIntelBoost = onRequestIntelBoost;
         this.onToggleExplorerMenu = onToggleExplorerMenu;
@@ -96,13 +75,6 @@ internal sealed partial class ShareSendForm : SharePopup
 
     internal static string? KeepSelection(string? current, IEnumerable<DiscoveredDeviceView> found) =>
         current != null && found.Count(d => d.Id == current && d.CanConnect) == 1 ? current : null;
-
-    internal static string? SelectOnDiscovery(string? current, IReadOnlyList<DiscoveredDeviceView> found)
-    {
-        if (current != null) return KeepSelection(current, found);
-        var linked = found.Where(p => p.CanConnect && p.IsSameAccount && p.IsLinked).Take(2).ToArray();
-        return linked.Length == 1 ? KeepSelection(linked[0].Id, found) : null;
-    }
 
     private static string Summary(IReadOnlyList<string> paths) => paths.Count switch
     {
@@ -131,7 +103,7 @@ internal sealed partial class ShareSendForm : SharePopup
         if (view == View.Home || Locked) { DismissAnimated(); return; }
         Go(view switch
         {
-            View.Computer or View.NearbyAccount => View.Settings,
+            View.Computer => View.Settings,
             View.Confirm => returnView,
             _ => View.Home
         }, back: true);
@@ -220,7 +192,6 @@ internal sealed partial class ShareSendForm : SharePopup
             case View.Recipients: Recipients(); break;
             case View.History: History(); break;
             case View.Settings: Settings(); break;
-            case View.NearbyAccount: NearbyAccount(); break;
             case View.Computer: Computer(); break;
             case View.Confirm: ConfirmView(); break;
         }
@@ -268,14 +239,13 @@ internal sealed partial class ShareSendForm : SharePopup
     }
 
     internal void PopulateSampleForRenderTest(IReadOnlyList<string> samplePaths,
-        IReadOnlyList<DiscoveredDeviceView> sampleDevices, AccountTrustSnapshot sampleTrust)
+        IReadOnlyList<DiscoveredDeviceView> sampleDevices)
     {
         selectedPaths.Clear();
         selectedPaths.AddRange(samplePaths);
         devices.Clear();
         devices.AddRange(sampleDevices);
         selectedDeviceId = sampleDevices.FirstOrDefault()?.Id;
-        trustSnapshot = sampleTrust;
         Render();
     }
 

@@ -47,14 +47,16 @@ Run `./tests/QuickSettings/Check.ps1 -ManifestTool <path-to-Windows-SDK-mt.exe>`
 .\tests\SingleFile.ps1 -Exe .\out\single-file\CommShare-Local.exe
 dotnet run --project tests/RawIp/CommShare.Checks.csproj -c Release
 dotnet run --project tests/Connection/ConnectionChecks.csproj -c Release
-dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-local-trust
 dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-startup
 dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-wake
 dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-session
 dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-dismiss
+dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-tray
 dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-indicator .\out\indicator-preview
 dotnet run --project tests/Popup/PopupChecks.csproj -c Release -- --check-menu .\out\menu-preview
 ```
+
+Run `--check-tray` on an unlocked Windows desktop. It creates a temporary tray icon and uses simulated pairing data to check that opening the panel cannot steal focus from the context menu.
 
 The first command checks the package, cache repair and second launch in a temporary directory. The next two cover packet forwarding, route selection, connection state and reconnection. `--check-startup` simulates approval, cancellation and failure to check when the desktop UI starts. `--check-wake` simulates lid events in a hidden window with a test network and sharing engine. To verify internet access over mobile data, [connect a phone](../README.en.md#connect-your-phone).
 
@@ -69,7 +71,6 @@ If Windows denies access to the firewall rules, use `-SkipFirewallTest` with `Si
 | [Desktop](../src/Desktop/) | Tray menu, sharing panel and automatic connections |
 | [Pairing](../src/Pairing/) and [Identity](../src/Identity/) | Bluetooth pairing and local device identity |
 | [Engine](../src/Engine/) | Sharing session setup and teardown |
-| [HmsDiscovery](../src/account/HmsDiscovery/) | Optional local sign-in and paired-phone checks |
 | [RawIp](../src/RawIp/) | IPv4 forwarding and network selection |
 
 The repository excludes Npcap, Wintun and Huawei SDK binaries. Release builds include Wintun. Users install [Npcap](https://npcap.com/#download) separately. Review the [third-party notices](../notices/) and [icon sources](../notices/Signal-icons.txt) before redistributing a build.

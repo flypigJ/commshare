@@ -32,7 +32,7 @@
 
 ## 第一次发送
 
-电脑需运行 x64 版 Windows 10（2004 及以上）或 Windows 11，支持蓝牙和 Wi-Fi 直连。手机需支持华为分享。附近收发无需登录电脑端华为账号，也无需安装华为电脑管家。此版本不含远程分享。
+电脑需运行 x64 版 Windows 10（2004 及以上）或 Windows 11，支持蓝牙和 Wi-Fi 直连。手机需支持华为分享。无需安装华为电脑管家。此版本不含远程分享。
 
 华为分享使用 [.NET 10 桌面运行时（Windows x64）](https://dotnet.microsoft.com/download/dotnet/10.0)。如果电脑上还没有，运行 HiSuite 安装器，选择 **下载并安装**，按提示完成微软的安装向导。单独运行华为分享时，也可以从微软下载页手动安装。
 
@@ -45,21 +45,11 @@
 
 ## 接收文件
 
-手机上选中照片或文件，点 **分享 → 华为分享**，选择电脑。在电脑的收件卡片上核对设备名称和内容，点 **接收** 或 **拒绝**。等待 30 秒没有回应，程序会拒绝这次请求。
+手机上选中照片或文件，点 **分享 → 华为分享**，选择电脑。每次收件都需要手动确认。在电脑的收件卡片上核对设备名称和内容，点 **接收** 或 **拒绝**。等待 30 秒没有回应，程序会拒绝这次请求。
 
 - **文件和文件夹** 默认保存到 `%USERPROFILE%\Downloads\HuaweiShareLocal`。在设置里可以更改接收目录，默认保留文件夹结构。
 - **文字** 收到后可以点 **复制文本**。
 - **传输记录** 点面板右上角的时钟查看最近 100 条收发记录。清空记录不会删除收到的文件。
-
-## 自动接收自己的手机发来的文件
-
-默认每次询问。要开启自动接收，先在 Windows 蓝牙设置中配对手机，确认电脑已安装兼容的 HMS Core，两端已登录同一华为账号。
-
-1. 打开面板右上角的 **设置 → 附近手机关联**。
-2. 等待本机账号通过核验，确认手机身份并完成关联。
-3. 打开 **自动接收这台手机的文件**。随时可以在设置里关闭 **已关联手机自动接收**，或移除关联。
-
-每次收件都会复查发送方。核验超时或不能确认身份时，需要手动确认。程序不代你登录、不向云端注册设备，包内没有华为 SDK 或服务。随包的 [HmsDiscovery](src/share/ShareHmsDiscovery/) 由本项目源码编译。
 
 <details>
 <summary>搜不到设备，或一直在等 Wi-Fi 直连？</summary>
@@ -77,11 +67,10 @@
 ```powershell
 dotnet run --project .\src\share\CleanShare.Tests\CleanShare.Tests.csproj -c Release
 dotnet run --project .\src\share\CleanShare.LiveProbe\CleanShare.LiveProbe.csproj -c Release -- --self-test
-dotnet run --project .\src\share\ShareHmsDiscovery\ShareHmsDiscovery.csproj -c Release -- --self-test
 .\scripts\publish-huawei-share-single.ps1
 ```
 
-前面三项使用模拟数据和本机回环。最后一项生成单文件版 `dist\HuaweiShare-Local\HuaweiShare.exe` 和目录版 `dist\HuaweiShare-Local-win-x64`。再次构建可用 `-Name` 指定新名称。打包不会安装菜单或启用开机启动。
+前面两项使用模拟数据和本机回环。最后一项生成单文件版 `dist\HuaweiShare-Local\HuaweiShare.exe` 和目录版 `dist\HuaweiShare-Local-win-x64`。再次构建可用 `-Name` 指定新名称。打包不会安装菜单或启用开机启动。
 
 ---
 

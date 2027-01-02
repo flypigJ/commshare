@@ -18,15 +18,13 @@ internal static class WakeChecks
         var notices = new List<NetworkNotice>();
         popup.NetworkChanged += notices.Add;
         int starts = 0, radioChecks = 0;
-        bool proof = true;
         using var coordinator = new AutoConnectCoordinator(AutoConnectMode.Offline,
             () => popup.CanUseSavedPhone, () => popup.IsGrantReady, () => popup.IsSessionActive,
-            () => false, requireProof =>
+            () =>
             {
                 starts++;
-                proof = requireProof;
-                popup.StartAutoSharing(requireProof);
-            }, _ => { }, action => popup.BeginInvoke(action), _ =>
+                popup.StartAutoSharing();
+            }, action => popup.BeginInvoke(action), _ =>
             {
                 radioChecks++;
                 return Task.FromResult(WifiReadiness.Unchanged);
@@ -50,7 +48,7 @@ internal static class WakeChecks
 
         for (int i = 0; i < 4; i++) Lid(popup, true);
         Pump(1200);
-        if (starts != 1 || proof || !popup.IsSessionActive || popup.Visible)
+        if (starts != 1 || !popup.IsSessionActive || popup.Visible)
             throw new Exception("A burst of lid events should start one silent, paired session.");
         if (radioChecks != 1 || notices.Count != 0) throw new Exception("Premature ready notice or duplicate radio request.");
         SharingGrant.WriteStatus("auto", "no-default");

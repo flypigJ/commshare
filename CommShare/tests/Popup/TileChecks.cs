@@ -118,7 +118,7 @@ internal static partial class PopupChecks
         Require(reopened.Tile.Phase == TilePhase.Mobile && reopened.Settings.RememberedRoute == "wifi",
             "A network fallback must not overwrite the saved choice.");
         Disconnect(reopened);
-        reopened.StartAutoSharing(requireAccountProof: true);
+        reopened.StartAutoSharing();
         Require(reopened.Tile.Route == "wifi", "Automatic reconnect must restore Wi-Fi.");
         Click(TileCommand.Auto, reopened);
         Require(new CommShareSettings().RememberedRoute == "auto", "Automatic selection must be remembered explicitly.");

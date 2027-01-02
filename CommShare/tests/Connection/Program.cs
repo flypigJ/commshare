@@ -376,84 +376,52 @@ try { await read; throw new Exception("An incomplete frame did not time out."); 
 catch (TimeoutException) { }
 Console.WriteLine("Passed: idle/resume, incomplete-frame timeout, handset indicator selection and two-source bars.");
 
-// Same-account trust store DPAPI round-trip, tamper/mismatch/anonymous checks, policy guards, and RFCOMM channel cache.
-if (Failure(new { failureStage = "account-mismatch", authentication = new { outcome = "PeerAccountMismatch" } }) != null)
-    throw new Exception("Account mismatch must preserve pairing and must not be classified as trust corruption.");
-string trustDir = Directory.CreateTempSubdirectory("CommShare-acct-").FullName;
+string cacheDir = Directory.CreateTempSubdirectory("CommShare-rfcomm-").FullName;
 try
 {
-    string validHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("1234567890"u8)).ToLowerInvariant();
-    string otherHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("9876543210"u8)).ToLowerInvariant();
-    string anonHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("0"u8)).ToLowerInvariant();
-    if (!SameAccountTrustStore.IsNonAnonymousAccountHashHex(validHash) ||
-        SameAccountTrustStore.IsNonAnonymousAccountHashHex(anonHash) ||
-        SameAccountTrustStore.IsNonAnonymousAccountHashHex(new string('0', 64)) ||
-        SameAccountTrustStore.IsNonAnonymousAccountHashHex("short"))
-        throw new Exception("Account hash validation failed.");
-    byte[] tagA = SameAccountTrustStore.ComputeTagFromAccountHashHex(validHash, "own-dev", "peer-dev", "AA:BB:CC:DD:EE:FF");
-    byte[] tagB = SameAccountTrustStore.ComputeTagFromAccountHashHex(otherHash, "own-dev", "peer-dev", "AA:BB:CC:DD:EE:FF");
-    SameAccountTrustStore.WriteExpectedProof(trustDir, tagA);
-    SameAccountTrustStore.WriteVerifiedPeerProof(trustDir, tagA);
-    byte[]? readExpected = SameAccountTrustStore.ReadExpectedProof(trustDir);
-    byte[]? readPeer = SameAccountTrustStore.ReadVerifiedPeerProof(trustDir);
-    if (readExpected is null || readPeer is null || !SameAccountTrustStore.Matches(readExpected, readPeer) ||
-        SameAccountTrustStore.Matches(readExpected, tagB))
-        throw new Exception("DPAPI same-account proof round-trip or mismatch check failed.");
-    byte[] rawFile = File.ReadAllBytes(SameAccountTrustStore.VerifiedPeerPath(trustDir));
-    rawFile[^1] ^= 1;
-    File.WriteAllBytes(SameAccountTrustStore.VerifiedPeerPath(trustDir), rawFile);
-    if (SameAccountTrustStore.ReadVerifiedPeerProof(trustDir) is not null)
-        throw new Exception("Tampered DPAPI same-account proof was accepted.");
-
-    // RFCOMM channel cache checks.
     const ulong addr1 = 0xAABBCCDDEEFFUL, addr2 = 0x112233445566UL;
-    RfcommChannelCache.Write(trustDir, addr1, 7);
-    if (RfcommChannelCache.TryRead(trustDir, addr1) != 7 || RfcommChannelCache.TryRead(trustDir, addr2) != 0)
+    RfcommChannelCache.Write(cacheDir, addr1, 7);
+    if (RfcommChannelCache.TryRead(cacheDir, addr1) != 7 || RfcommChannelCache.TryRead(cacheDir, addr2) != 0)
         throw new Exception("RFCOMM channel cache lookup or address isolation failed.");
-    string cacheText = File.ReadAllText(RfcommChannelCache.CachePath(trustDir));
+    string cacheText = File.ReadAllText(RfcommChannelCache.CachePath(cacheDir));
     if (cacheText.Contains("AABBCCDDEEFF", StringComparison.OrdinalIgnoreCase))
         throw new Exception("RFCOMM channel cache leaked plaintext MAC address.");
-    RfcommChannelCache.Clear(trustDir);
-    if (RfcommChannelCache.TryRead(trustDir, addr1) != 0)
+    RfcommChannelCache.Clear(cacheDir);
+    if (RfcommChannelCache.TryRead(cacheDir, addr1) != 0)
         throw new Exception("RFCOMM channel cache clear failed.");
     if (!RfcommChannelCache.CanRetryWithSdp(new Dictionary<string, object?> { ["authenticated"] = false, ["outcome"] = "AuthenticationDeadline" }) ||
-        RfcommChannelCache.CanRetryWithSdp(new Dictionary<string, object?> { ["authenticated"] = false, ["outcome"] = "PeerAccountMismatch" }) ||
         RfcommChannelCache.CanRetryWithSdp(new Dictionary<string, object?> { ["authenticated"] = false, ["outcome"] = "PhoneRejectedReauthentication" }))
         throw new Exception("RFCOMM SDP retry classification failed.");
 }
 finally
 {
-    foreach (var file in Directory.EnumerateFiles(trustDir)) File.Delete(file);
-    Directory.Delete(trustDir);
+    foreach (var file in Directory.EnumerateFiles(cacheDir)) File.Delete(file);
+    Directory.Delete(cacheDir);
 }
 
 await OfflineChecks.RunAsync();
-var autoPolicy = new AutoConnectPolicy(AutoConnectMode.SameAccount);
+var autoPolicy = new AutoConnectPolicy(AutoConnectMode.Off);
+if (autoPolicy.CanAutoConnect(true, true, false, 1000, waking: true))
+    throw new Exception("Disabled auto-connect must stay off when waking.");
+autoPolicy.SetMode(AutoConnectMode.Offline);
 if (!autoPolicy.CanAutoConnect(true, true, false, 1000) ||
     autoPolicy.CanAutoConnect(false, true, false, 1000) ||
     autoPolicy.CanAutoConnect(true, false, false, 1000) ||
     autoPolicy.CanAutoConnect(true, true, true, 1000))
-    throw new Exception("Same-account auto-connect precondition check failed.");
+    throw new Exception("Offline auto-connect precondition check failed.");
 autoPolicy.RecordManualStop();
-if (autoPolicy.CanAutoConnect(true, true, false, 100000, proximityOverride: true))
+if (autoPolicy.CanAutoConnect(true, true, false, 100000, waking: true))
     throw new Exception("Manual stop must suppress auto-connect.");
 autoPolicy.RecordManualStart();
 if (!autoPolicy.CanAutoConnect(true, true, false, 100000))
     throw new Exception("Manual start must re-enable auto-connect.");
 autoPolicy.RecordAttempt(100000);
-autoPolicy.RecordSessionEnd("bluetooth", needsPairing: false, cancelled: false, nowMs: 100500);
+autoPolicy.RecordSessionEnd("other", needsPairing: false, cancelled: false, nowMs: 100500);
 if (autoPolicy.CanAutoConnect(true, true, false, 110000) ||
-    autoPolicy.CanAutoConnect(true, true, false, 110000, proximityOverride: true) ||
-    !autoPolicy.CanAutoConnect(true, true, false, 116000, proximityOverride: true) ||
+    autoPolicy.CanAutoConnect(true, true, false, 110000, waking: true) ||
+    !autoPolicy.CanAutoConnect(true, true, false, 116000, waking: true) ||
     !autoPolicy.CanAutoConnect(true, true, false, 121000))
-    throw new Exception("Transient backoff or proximity override timing failed.");
-autoPolicy.RecordSessionEnd("account-mismatch", needsPairing: false, cancelled: false, nowMs: 122000);
-if (autoPolicy.CanAutoConnect(true, true, false, 500000, proximityOverride: true))
-    throw new Exception("Account mismatch must suppress background auto-connect.");
-autoPolicy.RecordManualStart();
-autoPolicy.RecordSessionEnd("mobile-rejected", needsPairing: false, cancelled: false, nowMs: 500000);
-if (autoPolicy.CanAutoConnect(true, true, false, 900000, proximityOverride: true))
-    throw new Exception("Phone rejection must suppress background auto-connect.");
+    throw new Exception("Transient backoff or wake override timing failed.");
 autoPolicy.RecordManualStart();
 autoPolicy.RecordAttempt(900000);
 autoPolicy.RecordConnected();
@@ -494,7 +462,7 @@ finally
 {
     Directory.Delete(contentionDir, recursive: true);
 }
-Console.WriteLine("Passed: same-account DPAPI proofs, RFCOMM cache isolation, auto-connect guard policy, and atomic WriteJson contention.");
+Console.WriteLine("Passed: RFCOMM cache isolation, auto-connect guard policy, and atomic WriteJson contention.");
 
 // Return only bytes sent in response to the current request.
 internal sealed class PhoneReplies(string frames) : MemoryStream(System.Text.Encoding.ASCII.GetBytes(frames))

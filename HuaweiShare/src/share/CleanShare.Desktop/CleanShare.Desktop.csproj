@@ -25,7 +25,6 @@
     <EmbeddedResource Include="Assets/Share/*.png" />
     <EmbeddedResource Include="..\CleanShare.ShareMenu\assets\Share.ico" LogicalName="CleanShare.Desktop.Assets.Share.ico" />
     <ProjectReference Include="..\CleanShare\CleanShare.csproj" />
-    <ProjectReference Include="..\ShareHmsDiscovery\ShareHmsDiscovery.csproj" />
     <ProjectReference Include="..\CleanShare.LiveProbe\CleanShare.LiveProbe.csproj" />
   </ItemGroup>
 </Project>

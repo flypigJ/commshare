@@ -40,11 +40,11 @@ internal sealed class SharingGrant : IDisposable
         finally { Preparing = false; }
     }
 
-    internal void Start(Guid id, bool requireAccountProof = false)
+    internal void Start(Guid id)
     {
         if (!Ready) throw new InvalidOperationException("请先准备共享。");
         Span<byte> request = stackalloc byte[17];
-        request[0] = requireAccountProof ? (byte)3 : (byte)1;
+        request[0] = 1;
         id.TryWriteBytes(request[1..]);
         pipe!.Write(request);
     }

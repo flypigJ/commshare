@@ -14,7 +14,6 @@
     <Compile Include="../Identity/PinInput.cs" Link="PinInput.cs" />
     <Compile Include="../Identity/WindowsDeviceInfo.cs" Link="WindowsDeviceInfo.cs" />
     <Compile Include="../Identity/ProductStorage.cs" Link="ProductStorage.cs" />
-    <Compile Include="../Identity/SameAccountTrustStore.cs" Link="SameAccountTrustStore.cs" />
     <Compile Include="../Identity/RfcommChannelCache.cs" Link="RfcommChannelCache.cs" />
     <Compile Include="../Identity/MemoryTrimmer.cs" Link="MemoryTrimmer.cs" />
     <Compile Include="../Transport/SoftBusFrames.cs" Link="SoftBusFrames.cs" />
