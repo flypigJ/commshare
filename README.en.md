@@ -64,7 +64,7 @@ Use an x64 PC with Bluetooth and Wi-Fi Direct running Windows 10 (version 2004 o
 2. Click **安装** (Install). If the [.NET 10 Desktop Runtime for Windows x64](https://dotnet.microsoft.com/download/dotnet/10.0) is missing, choose **下载并安装** (Download and install) or **取消** (Cancel). After confirmation, HiSuite downloads the installer from Microsoft, verifies it and opens the setup wizard. Finish the wizard to resume installation.
 3. By default, you can open **华为分享** or **通信共享** from the Start menu. The install folder is `%ProgramFiles%\HiSuiteLocal`.
 
-To upgrade from CommShare 1.2 or earlier, turn off the old app’s login option and exit it from the tray. Download 1.3 manually once. Earlier builds use the old repository URL and cannot follow the redirect. You may need to pair again.
+To upgrade from CommShare 1.2 or earlier, turn off the old app’s login option and exit it from the tray. Download the latest installer manually for this upgrade. Earlier builds use the old repository URL and cannot follow the redirect. You may need to pair again.
 
 <details>
 <summary>Preview the installer and the optional .NET download</summary>

@@ -13,7 +13,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\CleanShare.ShareMenu\assets\Share.ico</ApplicationIcon>
-    <Version>1.3</Version>
+    <Version>1.4</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>HuaweiShare Independent</Product>
     <Description>华为分享 · 附近分享</Description>

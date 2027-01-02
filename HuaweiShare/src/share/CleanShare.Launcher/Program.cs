@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("HuaweiShare")]
 [assembly: AssemblyProduct("HuaweiShare")]
 [assembly: AssemblyDescription("华为分享 · 独立桌面端")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyInformationalVersion("1.3")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyInformationalVersion("1.4")]
 
 internal static class Program
 {

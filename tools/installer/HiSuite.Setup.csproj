@@ -4,7 +4,7 @@
     <AssemblyName>HiSuite.Setup</AssemblyName>
     <RootNamespace>HiSuite</RootNamespace>
     <Product>HiSuite</Product>
-    <Version>1.3</Version>
+    <Version>1.4</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AssemblyTitle>HiSuite 安装和卸载程序</AssemblyTitle>
     <ApplicationManifest>Setup.manifest</ApplicationManifest>

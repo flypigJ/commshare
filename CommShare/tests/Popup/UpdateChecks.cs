@@ -106,6 +106,10 @@ internal static class UpdateChecks
             return;
         }
 
+        var next = await Read(Page + "v1.4", 2, installed: Current);
+        if (next is not { Available: true } || next.Version != new Version(1, 4) ||
+            await Read(Page + "v1.4", 1, installed: new Version(1, 4, 0, 0)) is not { Available: false })
+            throw new Exception("1.3 should offer the 1.4 installer exactly once.");
         foreach (string tag in new[] { "v1.3", "v1.2.1", "V1.10", "1.3", "v1.2.0.1", "v2.0" })
         {
             var update = await Read(Page + tag, 2);
@@ -138,6 +142,6 @@ internal static class UpdateChecks
             current.Heading != "已是最新版本" || failed.Heading != "暂时无法检查更新" ||
             current.Buttons.Count != 1 || failed.Buttons.Count != 1)
             throw new Exception("Unexpected manual update result.");
-        Console.WriteLine("Passed: HiSuite 1.2 to 1.3, current version, installer presence, trusted URLs, offline and cancelled checks.");
+        Console.WriteLine("Passed: HiSuite 1.2 to 1.3 to 1.4, current version, installer presence, trusted URLs, offline and cancelled checks.");
     }
 }

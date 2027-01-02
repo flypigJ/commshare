@@ -71,7 +71,7 @@ If only **登录后自动启动** is checked after an upgrade, CommShare starts 
 
 ## Manage CommShare in Quick Settings (Win+A)
 
-The HiSuite 1.3 installer includes the optional tile. Local builds default to the tray only. [Builds with the optional tile](docs/BUILD.en.md#optional-wina-tile) prepare the **移动数据** (Mobile data) tile at startup on compatible systems. Press <kbd>Win</kbd> + <kbd>A</kbd> to open Quick Settings. If the tile shows **待配对** (Pairing needed), click the left icon to open CommShare for pairing and driver setup.
+The HiSuite 1.4 installer includes the optional tile. Local builds default to the tray only. [Builds with the optional tile](docs/BUILD.en.md#optional-wina-tile) prepare the **移动数据** (Mobile data) tile at startup on compatible systems. Press <kbd>Win</kbd> + <kbd>A</kbd> to open Quick Settings. If the tile shows **待配对** (Pairing needed), click the left icon to open CommShare for pairing and driver setup.
 
 - Click the left icon to use mobile data. Click again to switch back to available Wi-Fi and keep your phone on standby. If Wi-Fi is unavailable, sharing stops.
 - Click the arrow on the right to check data usage or switch networks. Select **停止共享** (Stop sharing) to disconnect.
