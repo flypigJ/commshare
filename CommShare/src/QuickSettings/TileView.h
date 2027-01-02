@@ -310,7 +310,15 @@ class TileView {
         });
         events.add([region, tap]{ region.Tapped(tap); });
         auto over = region.PointerEntered([](auto&& sender, auto&&) noexcept {
-            try { sender.template as<C::Grid>().Background(brush({17,128,128,128})); } catch (...) {}
+            try {
+                auto half = sender.template as<C::Grid>();
+                if (V::AccessibilitySettings().HighContrast()) {
+                    half.Background(brush({17,128,128,128}));
+                    return;
+                }
+                const BYTE alpha = half.ActualTheme() == X::ElementTheme::Dark ? 100 : 43;
+                half.Background(brush({alpha,0,0,0}));
+            } catch (...) {}
         });
         events.add([region, over]{ region.PointerEntered(over); });
         auto leave = region.PointerExited([](auto&& sender, auto&&) noexcept {
@@ -452,6 +460,8 @@ public:
         auto body = node<C::Grid>(face,L"Face");
         body.Height(size.height);
         body.CornerRadius({size.radius,size.radius,size.radius,size.radius});
+        node<C::Grid>(face,L"SwitchArea").CornerRadius({size.radius,0,0,size.radius});
+        node<C::Grid>(face,L"MoreArea").CornerRadius({0,size.radius,size.radius,0});
         for (auto label : {L"Label",L"Caption"}) node(face,label).FontSize(size.font);
         half(L"SwitchArea",L"SwitchButton",[this]{ switchTile(); });
         half(L"MoreArea",L"MoreButton",[this]{ open(); });
