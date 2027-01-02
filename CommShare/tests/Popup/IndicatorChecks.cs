@@ -120,6 +120,19 @@ internal static partial class PopupChecks
         center = new Point(slot.Left + slot.Width / 2, slot.Top + slot.Height / 2);
         Check(28, "moved");
 
+        // Explorer may omit a hidden slot for many polls. On reveal the
+        // painted child must already be covering the original glyph.
+        var shown = bar.Location;
+        bar.Top = Screen.FromPoint(shown).Bounds.Bottom;
+        lock (slotGate) latestSlot = Rectangle.Empty;
+        Pump(3400);
+        if (!indicator.Visible || indicator.Bounds != ShellIndicator.IconBounds(bar.RectangleToScreen(native)))
+            throw new Exception("Auto-hide detached the painted signal from the taskbar.");
+        bar.Location = shown;
+        if (!indicator.Visible || indicator.Bounds != expected)
+            throw new Exception("Signal missing on the first frame of taskbar reveal.");
+        lock (slotGate) latestSlot = slot;
+
         indicator.UpdateSignal(phone with { Network = "wifi" });
         Present();
         if (indicator.Visible || WindowFromPoint(center) != target)
