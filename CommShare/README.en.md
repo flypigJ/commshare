@@ -79,7 +79,7 @@ The HiSuite 1.3 installer includes the optional tile. Local builds default to th
 <details>
 <summary>Which systems support the tile? Can I use the tray alone?</summary>
 
-The tile requires Windhawk 1.7.3 and an external shell adapter. CommShare checks the system files against Windows 11 x64 builds `26320.10022`, `26320.10137` and `26320.10270`. It only attempts to load the tile on a match. The first launch may download Microsoft debug symbols.
+The tile requires Windhawk 1.7.3 and an external shell adapter. CommShare checks the system files against Windows 11 x64 builds `26300.10253`, `26320.10022`, `26320.10137` and `26320.10270`. It only attempts to load the tile on a match. The first launch may download Microsoft debug symbols.
 
 Use the tray if the files do not match, another Windhawk instance is running or the extension fails to load. Exiting CommShare removes the tile. To use the tray alone, set the environment variable `COMMSHARE_NO_TILE` to `1` before starting CommShare.
 

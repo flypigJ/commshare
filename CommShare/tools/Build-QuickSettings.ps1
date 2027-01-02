@@ -42,6 +42,9 @@ $manifest.protocol = 2
 # PDB identities checked for all four UI methods. Shell file verification is
 # deliberately stricter than recognizing a Windows version by name.
 $manifest.supportedShellFingerprints = @(
+    [ordered]@{build='26300'; revision=10253; controlCenterPdb='B15CD5DCBB24A13A3FF3F3749648DBBF'; files=@(
+        @{name='ControlCenter.dll';sha256='4E14BEA4F7ED4F55C6BF99E6821A703CF84FC4C5A5C5080E823547E991C1C87F'},
+        @{name='ShellHost.exe';sha256='24CC36EC95054CE4B8CC3570A26D7CD201F8F67657567CCA47863AA08F9C8E12'})},
     [ordered]@{build='26320'; revision=10022; controlCenterPdb='414711975848C341E5A0CF6E4FF8DE0D1'; files=@(
         @{name='ControlCenter.dll';sha256='D04BE19438162A1CA56E9DB84F4842A7679225F8D8FA754525E6BD8472C5BB4E'},
         @{name='ShellHost.exe';sha256='723499D7C310C441755E95C4CE479A397B02BDD68715BC9D1C00E1F4F87D3F5B'})},
