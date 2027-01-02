@@ -14,7 +14,8 @@ internal sealed class ShellIndicator : IDisposable
 {
     private readonly System.Windows.Forms.Timer refresh = new() { Interval = 250 };
     private readonly System.Windows.Forms.Timer appearance = new() { Interval = 30 };
-    private (Rectangle ClientBounds, nint Tray) target;
+    private (Rectangle ClientBounds, nint Tray, Rectangle DisplayBounds) target;
+    private (nint Tray, Point Origin) lastLookupPlacement;
     private (nint Tray, Point Origin) lastPlacement;
     private Rectangle renderedBounds;
     private bool sampling;
@@ -43,7 +44,15 @@ internal sealed class ShellIndicator : IDisposable
         this.findTray = findTray;
         this.findNetwork = findNetwork;
         refresh.Tick += (_, _) => Locate();
-        appearance.Tick += (_, _) => RefreshAppearance();
+        appearance.Tick += (_, _) =>
+        {
+            if (target.Tray != 0) RefreshAppearance();
+            else if (!locating)
+            {
+                nint tray = findTray();
+                if (TryClientOrigin(tray, out var origin) && lastLookupPlacement != (tray, origin)) Locate();
+            }
+        };
         TryPreAttach();
     }
 
@@ -51,6 +60,7 @@ internal sealed class ShellIndicator : IDisposable
     {
         frame = next;
         refresh.Enabled = frame.ShowOnTaskbar;
+        appearance.Enabled = frame.ShowOnTaskbar;
         if (refresh.Enabled) Locate();
         else
         {
@@ -103,6 +113,7 @@ internal sealed class ShellIndicator : IDisposable
                 return;
             }
             if (target.Tray != 0 && target.Tray != tray) HideWindow();
+            lastLookupPlacement = (tray, origin);
             var area = await Task.Run(() => findNetwork(tray));
             if (disposed || !frame.ShowOnTaskbar) return;
             // The accessibility bounds are in screen coordinates. An in-flight
@@ -121,11 +132,14 @@ internal sealed class ShellIndicator : IDisposable
                 transientEmptyCount = 0;
                 var clientBounds = IconBounds(area);
                 clientBounds.Offset(-origin.X, -origin.Y);
-                target = (clientBounds, tray);
+                target = (clientBounds, tray, Screen.FromRectangle(area).Bounds);
                 appearance.Start();
                 RefreshAppearance();
                 return;
             }
+            // A hidden taskbar has no reliable UI Automation glyph. Retain the
+            // previously verified child so Explorer reveals it on its first frame.
+            if (IsAttachedChildOffscreen(tray, origin)) return;
             // Ride through brief single-frame XAML hover/state animations without blinking,
             // while hiding immediately if another window covers the taskbar.
             if (target.Tray == tray && transientEmptyCount < 3)
@@ -141,7 +155,8 @@ internal sealed class ShellIndicator : IDisposable
             or UnauthorizedAccessException or InvalidCastException or InvalidComObjectException or NotSupportedException)
         {
             transientEmptyCount = 0;
-            if (!disposed) HideWindow();
+            if (!disposed && (!TryClientOrigin(target.Tray, out var origin) ||
+                !IsAttachedChildOffscreen(target.Tray, origin))) HideWindow();
         }
         finally { locating = false; }
     }
@@ -151,14 +166,27 @@ internal sealed class ShellIndicator : IDisposable
     internal static Rectangle IconBounds(Rectangle slot) =>
         Rectangle.Inflate(slot, (int)Math.Round(slot.Width * 3 / 16d), 0);
 
+    private bool IsAttachedChildOffscreen(nint tray, Point origin)
+    {
+        if (!Visible || popupFallback || target.Tray != tray || parentTray != tray || !IsWindow(handle))
+            return false;
+        var sampleBounds = Rectangle.Inflate(target.ClientBounds, 0, 1);
+        sampleBounds.Offset(origin);
+        return !target.DisplayBounds.Contains(sampleBounds);
+    }
+
     // Explorer can animate the shared network/volume button while a UIA
     // lookup is still in flight. Reuse the verified slot for color changes.
     private async void RefreshAppearance()
     {
         if (sampling || disposed || !frame.ShowOnTaskbar || target.Tray == 0) return;
         var location = target;
-        var (clientBounds, tray) = location;
+        var (clientBounds, tray, _) = location;
         if (!TryClientOrigin(tray, out var origin)) { HideWindow(); return; }
+        if (findTray() != tray) { HideWindow(); return; }
+        // The layered child moves and clips with Explorer. Do not hide or
+        // resample it while the taskbar is partially or fully off screen.
+        if (IsAttachedChildOffscreen(tray, origin)) return;
         var area = clientBounds;
         area.Offset(origin);
         long now = Environment.TickCount64;
@@ -191,7 +219,8 @@ internal sealed class ShellIndicator : IDisposable
         }
         catch (Exception ex) when (ex is ExternalException or InvalidOperationException or ArgumentException)
         {
-            if (!disposed && location == target) HideOverlay();
+            if (!disposed && location == target &&
+                TryClientOrigin(tray, out var currentOrigin) && currentOrigin == origin) HideOverlay();
         }
         finally { sampling = false; }
     }
@@ -265,7 +294,7 @@ internal sealed class ShellIndicator : IDisposable
 
     private void HideWindow()
     {
-        appearance.Stop();
+        if (!frame.ShowOnTaskbar) appearance.Stop();
         target = default;
         HideOverlay();
     }
